@@ -68,7 +68,7 @@ export function managementRoutes(app: FastifyInstance, db: DB) {
       advertisers: all(db, scope('SELECT advertiser_id, name, category FROM advertisers')),
       campaigns: all(db, scope('SELECT * FROM campaigns')),
       line_items: all(db, `SELECT li.* FROM line_items li JOIN campaigns c USING (campaign_id)${adv ? ` WHERE c.advertiser_id = '${adv.replace(/'/g, "''")}'` : ''}`).map(decode),
-      creatives: all(db, scope('SELECT creative_id, advertiser_id, name, type, review_status, version FROM creatives')),
+      creatives: all(db, scope('SELECT creative_id, advertiser_id, name, type, review_status, version, asset_id FROM creatives')),
     };
   });
 

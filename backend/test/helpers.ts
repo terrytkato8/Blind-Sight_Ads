@@ -1,7 +1,12 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { openDb, type DB } from '../src/db.js';
 import { seedCatalog, BUILDS, GAME_ID, ids, PLACEMENTS } from '../src/sim/catalog.js';
 import { uuidv7 } from '../src/lib/ids.js';
 import { ingestBatch } from '../src/lib/ingest.js';
+
+// Asset library files go to a scratch folder, not backend/data.
+process.env.ADS_ASSET_DIR ??= join(tmpdir(), 'ingame-ads-test-assets');
 
 export const T0 = Date.UTC(2026, 10, 20, 12, 0, 0);
 export const BUILD = BUILDS[1];

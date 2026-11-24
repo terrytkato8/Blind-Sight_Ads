@@ -9,6 +9,8 @@ import { Interactions } from './pages/Interactions';
 import { Campaigns } from './pages/Campaigns';
 import { DataQuality } from './pages/DataQuality';
 import { Inventory } from './pages/Inventory';
+import { Assets } from './pages/Assets';
+import { Schedule } from './pages/Schedule';
 
 export interface Catalog {
   levels: Row[]; placements: Row[]; advertisers: Row[]; campaigns: Row[]; line_items: Row[]; creatives: Row[];
@@ -26,7 +28,9 @@ const PAGES = [
   { key: 'media', label: 'TV and radio', icon: '◉', staff: true, el: MediaAds },
   { key: 'interactions', label: 'Interactions', icon: '✦', staff: true, el: Interactions },
   { key: 'quality', label: 'Data quality', icon: '⚑', staff: true, el: DataQuality },
-  { key: 'inventory', label: 'Inventory and builds', icon: '⚙', staff: true, el: Inventory },
+  { key: 'assets', label: 'Assets', icon: '▤', staff: false, el: Assets, ops: true },
+  { key: 'schedule', label: 'Schedule', icon: '▭', staff: false, el: Schedule, ops: true },
+  { key: 'inventory', label: 'Inventory and builds', icon: '⚙', staff: true, el: Inventory, ops: true },
 ];
 
 const read = (k: string, d: string) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
@@ -64,6 +68,7 @@ export function App() {
   const pages = PAGES.filter((p) => isStaff || !p.staff);
   const current = pages.find((p) => p.key === page) ?? pages[0];
   const Page = current.el;
+  const reporting = !('ops' in current);
 
   return (
     <div className="layout">
@@ -74,24 +79,25 @@ export function App() {
         </div>
         <nav className="nav" aria-label="Sections">
           <div className="nav-section">{isStaff ? 'Reporting' : 'Your campaigns'}</div>
-          {pages.filter((p) => p.key !== 'inventory').map((p) => (
+          {pages.filter((p) => !('ops' in p)).map((p) => (
             <button key={p.key} aria-current={p.key === current.key ? 'page' : undefined} onClick={() => setPage(p.key)}><span aria-hidden>{p.icon}</span>{p.label}</button>
           ))}
-          {isStaff && <div className="nav-section">Operations</div>}
-          {isStaff && (
-            <button aria-current={current.key === 'inventory' ? 'page' : undefined} onClick={() => setPage('inventory')}><span aria-hidden>⚙</span>Inventory and builds</button>
-          )}
+          <div className="nav-section">{isStaff ? 'Operations' : 'Your ads'}</div>
+          {pages.filter((p) => 'ops' in p).map((p) => (
+            <button key={p.key} aria-current={p.key === current.key ? 'page' : undefined} onClick={() => setPage(p.key)}><span aria-hidden>{p.icon}</span>{p.label}</button>
+          ))}
         </nav>
       </aside>
       <main className="main">
         <div className="topbar">
           <div>
             <h1 className="page-title">{current.label}</h1>
-            <p className="page-sub">
-              {filters.from} to {filters.to} (UTC) · {effectiveState === 'live' ? 'Live data, may still change' : `Final billable data${!isStaff ? '' : ''}`}
+            <p className="page-sub">{!reporting ? (current.key === 'assets' ? 'Ad files, filed by advertiser and campaign' : current.key === 'schedule' ? 'How long each ad runs, and where' : 'Builds, placements and the audit log') : <>
+              {filters.from} to {filters.to} (UTC) · {effectiveState === 'live' ? 'Live data, may still change' : `Final billable data${!isStaff ? '' : ''}`}</>}
             </p>
           </div>
           <div className="filters">
+            {reporting && <>
             <div className="seg" role="group" aria-label="Date range">
               {[7, 14, 30].map((d) => <button key={d} aria-pressed={range === d} onClick={() => setRange(d)}>{d}d</button>)}
             </div>
@@ -113,6 +119,7 @@ export function App() {
                 </select>
               </div>
             )}
+            </>}
             <div className="control"><label htmlFor="viewer">View as</label>
               <select id="viewer" value={viewer.key} onChange={(e) => setViewerKey(e.target.value)}>
                 {VIEWERS.map((v) => <option key={v.key} value={v.key}>{v.label}</option>)}

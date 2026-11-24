@@ -79,16 +79,29 @@ test('game API: ads.ForceCreative is honoured for dev builds only', async () => 
   assert.deepEqual(wrong.json().slots[0].ads, []);
 });
 
-test('game API: the ad test TV only serves the Kato.8 Studios SLICE video', async () => {
+test('game API: the ad test TV rotates the SLICE video and the Kato.8 YouTube channel from the asset library', async () => {
   const db = freshDb();
   const app = await buildApp(db);
-  const res = await signed(app, 'POST', '/v1/ad-requests', { session_id: 's1', level_id: 'L_AdTest', slots: [{ placement_id: 'bs_adtest_tv_01', ad_format: 'tv', count: 3 }] });
-  const ads = res.json().slots[0].ads;
-  assert.ok(ads.length >= 1);
-  for (const a of ads) {
-    assert.equal(a.rendition.mime, 'video/mp4');
-    assert.equal(a.rendition.url, '/demo/media/kato8_slice.mp4');
+  const seen = new Set<string>();
+  for (let i = 0; i < 12; i++) {
+    const res = await signed(app, 'POST', '/v1/ad-requests', { session_id: 's' + i, level_id: 'L_AdTest', slots: [{ placement_id: 'bs_adtest_tv_01', ad_format: 'tv', count: 2 }] });
+    for (const a of res.json().slots[0].ads) {
+      seen.add(a.rendition.mime);
+      if (a.rendition.mime === 'video/mp4') {
+        assert.match(a.rendition.url, /\/cdn\/c\/[0-9a-f]{64}\.mp4$/);
+        assert.equal(a.rendition.sha256, undefined, 'streamed by URL, not downloaded by the plugin');
+        const file = await app.inject({ method: 'GET', url: new URL(a.rendition.url).pathname, headers: { range: 'bytes=0-99' } });
+        assert.equal(file.statusCode, 206);
+        assert.equal(file.headers['content-type'], 'video/mp4');
+      } else {
+        assert.equal(a.rendition.mime, 'video/youtube');
+        assert.equal(a.rendition.youtube_playlist_id, 'UUQYpZ5N4ZIEY_NfczLCI3KQ');
+      }
+    }
   }
+  assert.deepEqual([...seen].sort(), ['video/mp4', 'video/youtube']);
+  const tv = await app.inject({ method: 'GET', url: '/tv/tv-player.html' });
+  assert.equal(tv.statusCode, 200);
 });
 
 test('management: kill switch, placement import, roles', async () => {

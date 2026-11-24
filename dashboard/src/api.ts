@@ -50,3 +50,13 @@ export function exportCsv(f: Filters, metrics: string[], dimensions: string[]) {
       URL.revokeObjectURL(a.href);
     });
 }
+
+/** Uploads one file as the raw request body (the asset library's upload). Metadata goes in the query string. */
+export async function uploadFile<T = any>(path: string, file: File, query: Record<string, string | number | undefined | null>): Promise<T> {
+  const qs = new URLSearchParams(Object.entries(query).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, String(v)]));
+  const res = await fetch(`${path}?${qs}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': file.type || 'application/octet-stream' }, body: file });
+  const text = await res.text();
+  const json = text ? JSON.parse(text) : null;
+  if (!res.ok) throw new ApiError(res.status, json?.error?.message ?? res.statusText);
+  return json as T;
+}

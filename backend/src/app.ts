@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
 import { gunzipSync } from 'node:zlib';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { DB } from './db.js';
@@ -11,6 +11,8 @@ import { settings } from './lib/settings.js';
 import { gameRoutes } from './routes/game.js';
 import { managementRoutes } from './routes/management.js';
 import { reportingRoutes } from './routes/reporting.js';
+import { cmsRoutes } from './routes/cms.js';
+import { assetDir } from './lib/assets.js';
 import { uuidv7 } from './lib/ids.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -49,21 +51,22 @@ export async function buildApp(db: DB, opts: { logger?: boolean } = {}): Promise
   managementRoutes(app, db);
   reportingRoutes(app, db);
 
-  // Placeholder CDN for creative renditions in local dev.
-  app.get('/cdn/c/:file', async (req, reply) => reply.status(404).send({ error: { code: 'not_found', message: 'local dev has no creative files', request_id: req.id } }));
+  cmsRoutes(app, db);
 
-  // Browser test scene for the ad SDK (../web-demo), at /demo/.
-  const demo = join(here, '..', '..', 'web-demo');
-  if (existsSync(demo)) {
-    await app.register(fastifyStatic, { root: demo, prefix: '/demo/', decorateReply: false });
-    app.get('/demo', async (_req, reply) => reply.redirect('/demo/'));
-  }
+  // Creative files from the asset library, by content hash (production: object storage behind a CDN, same keys).
+  // Range requests work, so the TV can seek in long videos.
+  mkdirSync(assetDir(), { recursive: true });
+  await app.register(fastifyStatic, { root: assetDir(), prefix: '/cdn/c/', decorateReply: false, immutable: true, maxAge: '365d', index: false, list: false });
+
+  // The in-game TV's player page (../tv): the Unreal TV loads /tv/tv-player.html?src=<video> or ?list=<YouTube playlist>.
+  const tv = join(here, '..', '..', 'tv');
+  if (existsSync(tv)) await app.register(fastifyStatic, { root: tv, prefix: '/tv/', decorateReply: false });
 
   // Serve the built dashboard if present (npm run build in ../dashboard).
   const dist = join(here, '..', '..', 'dashboard', 'dist');
   if (existsSync(dist)) {
     await app.register(fastifyStatic, { root: dist, prefix: '/' });
-    app.setNotFoundHandler((req, reply) => (req.url.startsWith('/v1/') || req.url.startsWith('/demo/') ? reply.status(404).send({ error: { code: 'not_found', message: 'no such route', request_id: req.id } }) : reply.sendFile('index.html')));
+    app.setNotFoundHandler((req, reply) => (/^\/(v1|cdn|tv)\//.test(req.url) ? reply.status(404).send({ error: { code: 'not_found', message: 'no such route', request_id: req.id } }) : reply.sendFile('index.html')));
   }
   return app;
 }

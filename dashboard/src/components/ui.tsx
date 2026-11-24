@@ -53,6 +53,9 @@ const STATUS: Record<string, { color: string; icon: string; label: string }> = {
   draft: { color: 'var(--warning)', icon: '◐', label: 'Draft' },
   paused: { color: 'var(--series-muted)', icon: '❚❚', label: 'Paused' },
   archived: { color: 'var(--series-muted)', icon: '○', label: 'Archived' },
+  live: { color: 'var(--good)', icon: '●', label: 'Live' },
+  scheduled: { color: 'var(--accent)', icon: '◷', label: 'Scheduled' },
+  ended: { color: 'var(--series-muted)', icon: '✓', label: 'Ended' },
 };
 /** Status always carries an icon and a label, never color alone. */
 export function StatusBadge({ status }: { status: string }) {

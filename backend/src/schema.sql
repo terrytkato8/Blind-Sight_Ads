@@ -99,7 +99,8 @@ CREATE TABLE IF NOT EXISTS creatives (
   renditions    TEXT NOT NULL DEFAULT '[]',
   loudness_lufs REAL,
   review_status TEXT NOT NULL DEFAULT 'pending' CHECK (review_status IN ('pending','ready','approved','rejected')),
-  version       INTEGER NOT NULL DEFAULT 1
+  version       INTEGER NOT NULL DEFAULT 1,
+  asset_id      TEXT                    -- the library file this creative was made from (NULL for older creatives)
 );
 
 CREATE TABLE IF NOT EXISTS creative_assignments (
@@ -110,6 +111,58 @@ CREATE TABLE IF NOT EXISTS creative_assignments (
   end_at       TEXT,
   PRIMARY KEY (line_item_id, creative_id)
 );
+
+-- ── Asset library (CMS) ──
+-- Folders file assets by advertiser and campaign. A folder with advertiser_id set is visible to that advertiser.
+CREATE TABLE IF NOT EXISTS asset_folders (
+  folder_id     TEXT PRIMARY KEY,
+  parent_id     TEXT REFERENCES asset_folders(folder_id),
+  name          TEXT NOT NULL,
+  advertiser_id TEXT REFERENCES advertisers(advertiser_id),
+  created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+-- One file (or link) in the library. Uploaded files are stored once by content hash (storage_key = <sha256>.<ext>).
+CREATE TABLE IF NOT EXISTS assets (
+  asset_id      TEXT PRIMARY KEY,
+  folder_id     TEXT REFERENCES asset_folders(folder_id),
+  advertiser_id TEXT REFERENCES advertisers(advertiser_id),
+  name          TEXT NOT NULL,
+  kind          TEXT NOT NULL CHECK (kind IN ('video','image','audio','3d','youtube','other')),
+  mime          TEXT,
+  bytes         INTEGER,
+  sha256        TEXT,
+  storage_key   TEXT,
+  youtube_playlist_id TEXT,
+  source_url    TEXT,
+  width         INTEGER,
+  height        INTEGER,
+  duration_ms   INTEGER,
+  tags          TEXT NOT NULL DEFAULT '[]',
+  notes         TEXT,
+  status        TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','archived')),
+  uploaded_by   TEXT,
+  uploaded_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS assets_folder ON assets (folder_id);
+CREATE UNIQUE INDEX IF NOT EXISTS assets_sha ON assets (sha256) WHERE sha256 IS NOT NULL;
+
+-- Run schedules: which creative runs on which placements, from when until when (UTC). A creative that has
+-- schedules is served only inside an active window; one without schedules follows its line item's flight.
+CREATE TABLE IF NOT EXISTS schedules (
+  schedule_id   TEXT PRIMARY KEY,
+  creative_id   TEXT NOT NULL REFERENCES creatives(creative_id),
+  placement_ids TEXT NOT NULL DEFAULT '[]',   -- empty = every placement the line item targets
+  start_at      TEXT NOT NULL,
+  end_at        TEXT NOT NULL,
+  weight        INTEGER NOT NULL DEFAULT 1,
+  daypart       TEXT,                         -- optional {"days":[0..6],"from":"HH:MM","to":"HH:MM"} in UTC
+  status        TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused')),
+  note          TEXT,
+  created_by    TEXT,
+  created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS schedules_creative ON schedules (creative_id);
 
 CREATE TABLE IF NOT EXISTS users (
   user_id       TEXT PRIMARY KEY,

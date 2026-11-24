@@ -8,6 +8,7 @@
 import type { DB, Row } from '../db.js';
 import { all, get, run } from '../db.js';
 import { uuidv7, utcDay } from './ids.js';
+import { scheduleGate } from './assets.js';
 
 const PRIORITY = ['sponsorship', 'guaranteed', 'programmatic', 'house'];
 const FORMAT_CREATIVE: Record<string, string[]> = { tv: ['video'], radio: ['audio'], placement: ['image', '3d'] };
@@ -71,17 +72,24 @@ export function decide(db: DB, req: AdRequest, cdnBase: string, now = Date.now()
     if (!placement || placement.status !== 'active') { slots.push({ placement_id: slot.placement_id, ads: [], fallback: 'house' }); continue; }
     if (slot.force_creative_id && req.allow_force) { slots.push(forced(db, req, placement, slot.force_creative_id, cdnBase, now)); continue; }
     const count = Math.min(Math.max(slot.count ?? 1, 1), 10);
+    const servable = (li: Row) => all(db, `SELECT ca.weight, cr.* FROM creative_assignments ca JOIN creatives cr ON cr.creative_id = ca.creative_id
+        WHERE ca.line_item_id = ? AND cr.review_status = 'approved'`, li.line_item_id)
+      .filter((c) => FORMAT_CREATIVE[placement.ad_format].includes(c.type))
+      // CMS run schedules: a scheduled creative is served only inside its window, with the window's weight.
+      .map((c) => { const g = scheduleGate(db, c.creative_id, placement.placement_id, now); return g.ok ? { ...c, weight: g.weight ?? c.weight } : null; })
+      .filter(Boolean) as (Row & { weight: number })[];
+    // Line items with nothing servable right now (e.g. every creative outside its schedule) drop out, so lower priorities can fill.
     const candidates = eligible(db, placement, req.platform, now)
       .filter((li) => underPacing(db, li, now) && underFreqCap(db, li, req.player_id, now))
+      .map((li): Row => ({ ...li, servable: servable(li) }))
+      .filter((li) => li.servable.length)
       .sort((a, b) => PRIORITY.indexOf(a.priority) - PRIORITY.indexOf(b.priority));
     const ads = [];
     for (let i = 0; i < count && candidates.length; i++) {
       const topPriority = candidates[0].priority;
       const tier = candidates.filter((c) => c.priority === topPriority);
       const li = tier[i % tier.length];
-      const creatives = all(db, `SELECT ca.weight, cr.* FROM creative_assignments ca JOIN creatives cr ON cr.creative_id = ca.creative_id
-          WHERE ca.line_item_id = ? AND cr.review_status = 'approved'`, li.line_item_id)
-        .filter((c) => FORMAT_CREATIVE[placement.ad_format].includes(c.type)) as (Row & { weight: number })[];
+      const creatives = li.servable as (Row & { weight: number })[];
       const cr = pickWeighted(creatives);
       if (!cr) continue;
       const rendition = JSON.parse(cr.renditions || '[]')[0] ?? {};
@@ -102,7 +110,9 @@ export function decide(db: DB, req: AdRequest, cdnBase: string, now = Date.now()
 }
 
 function renditionUrl(rendition: Row, cdnBase: string) {
-  return { ...rendition, url: rendition.sha256 ? `${cdnBase}/c/${rendition.sha256}.${rendition.ext ?? 'bin'}` : rendition.url };
+  // sha256: the plugin downloads and verifies the file. asset_sha256: a library file streamed by URL (TV web player).
+  const key = rendition.sha256 ?? rendition.asset_sha256;
+  return { ...rendition, url: key ? `${cdnBase}/c/${key}.${rendition.ext ?? 'bin'}` : rendition.url };
 }
 
 /** QA override (ads.ForceCreative): serve one approved creative regardless of pacing, caps and flight. */
