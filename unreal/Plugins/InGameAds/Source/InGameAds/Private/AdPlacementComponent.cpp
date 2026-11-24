@@ -423,10 +423,15 @@ bool UAdPlacementComponent::HasExternalAd() const
 FAdsServedAd UAdPlacementComponent::TakeExternalAd()
 {
 	const int64 Now = AdsNowMs();
-	for (const FAdsServedAd& A : Queue)
+	for (int32 i = 0; i < Queue.Num(); ++i)
 	{
+		const FAdsServedAd A = Queue[i];
 		if (A.IsExternal() && (A.ExpiresAtMs == 0 || A.ExpiresAtMs > Now))
 		{
+			// Rotate: the next power-on takes the next ad the server picked (e.g. SLICE video, then the YouTube channel),
+			// so the mix follows the run schedules' weights.
+			Queue.RemoveAt(i);
+			Queue.Add(A);
 			CurrentAd = A;
 			return A;
 		}

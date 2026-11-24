@@ -42,7 +42,7 @@ export const PLACEMENTS = [
 ] as const;
 
 /**
- * The ad test room (browser test scene in web-demo/ and the AdTest actors in the Unreal project).
+ * The Amryn bottle and the Kato.8 TV. In Blind Sight they are spawned into L_Slice01-04 and L_Dev (UBSAdSpawnSubsystem).
  * Not simulated: everything these placements report comes from a real client.
  */
 export const TEST_PLACEMENTS = [
@@ -91,9 +91,8 @@ export const BUILDS: SeedBuild[] = [
   { build_id: 'bs-1.2.0-win64-shipping-4821', version: '1.2.0', environment: 'prod', build_key: 'bk_dev_bs120', signing_secret: 'dev-secret-bs120-do-not-ship', allowlisted: 1 },
   { build_id: 'bs-1.2.1-win64-shipping-4907', version: '1.2.1', environment: 'prod', build_key: 'bk_dev_bs121', signing_secret: 'dev-secret-bs121-do-not-ship', allowlisted: 1 },
   { build_id: 'bs-1.3.0-win64-development-5002', version: '1.3.0', environment: 'dev', build_key: 'bk_dev_bs130', signing_secret: 'dev-secret-bs130-do-not-ship', allowlisted: 1 },
-  // Browser test scene (web-demo/). Staging, so its traffic shows in reports (dev builds are excluded as invalid traffic).
-  { build_id: 'bs-adtest-web-staging-1', version: '0.9.0-web', environment: 'staging', build_key: 'bk_dev_web_adtest', signing_secret: 'dev-secret-web-adtest-do-not-ship', allowlisted: 1 },
-  // Unreal editor / test builds with the AdTest actors (Plugins/InGameAds in the blind-sight project).
+  // Unreal editor / test builds of Blind Sight with the ads (Plugins/InGameAds in the blind-sight project). Staging, so its
+  // traffic shows in reports (dev builds are excluded as invalid traffic).
   { build_id: 'bs-adtest-ue-staging-1', version: '0.9.0-ue', environment: 'staging', build_key: 'bk_dev_ue_adtest', signing_secret: 'dev-secret-ue-adtest-do-not-ship', allowlisted: 1 },
   { build_id: 'bs-1.1.0-win64-shipping-4410', version: '1.1.0', environment: 'prod', build_key: 'bk_dev_bs110', signing_secret: 'dev-secret-bs110-do-not-ship', allowlisted: 0 },
 ];

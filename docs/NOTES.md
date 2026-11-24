@@ -58,3 +58,16 @@ region, object storage and a CDN for creatives, SSO instead of static tokens.
 * Creative upload and transcoding are not built: seeded creatives point to placeholder renditions, so the local CDN path returns 404 and the plugin would fall back to house content.
 * No login screen: the dashboard's "View as" switch uses the dev tokens.
 * Programmatic demand (third-party SSPs) is not connected; the decision engine serves direct-sold and house line items.
+
+## Asset library and run schedules (2026-11-24)
+
+* Terry asked for a filing and CMS system for ad assets and how long they run. Added asset folders, a content-addressed asset store
+  (`/cdn/c/<sha256>.<ext>`) and run schedules per creative. The ad server enforces schedules (`scheduleGate` in `lib/assets.ts`).
+* Schedules sit on creatives, not line items: the line item keeps the sold flight and goal, a schedule says when one piece of
+  creative may run inside it (e.g. the SLICE launch video for four weeks, the YouTube channel for the whole flight).
+* Baked-in props (the Amryn bottle) cannot be switched off by the server; their schedule records the sold period and the
+  dashboard shows when it ends. Removing the prop after that is a build change.
+* Dayparts are UTC for now. Per-player local time needs the client's offset in the ad request.
+* No transcoding: uploads keep their bytes. Width, height and duration are read in the browser at upload. Production needs a
+  transcode step (H.264 web encode, loudness check) before a file can be approved.
+* The browser demo (web-demo/) was removed at Terry's request; the Blind Sight Unreal project is the only game client.
