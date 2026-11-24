@@ -1,0 +1,685 @@
+{
+  "$comment": "Source of truth for event payloads, schema_version 1. Mirrors the Metrics and Events Spec. Additions beyond the spec (all optional, so no version bump): ad_play_id on exposure/interaction/engagement events, met_audibility on audio_exposure_ended, plugin_ms_avg on heartbeats, end_reason play_changed.",
+  "schema_version": 1,
+  "envelope": {
+    "type": "object",
+    "required": [
+      "event_id",
+      "event_type",
+      "schema_version",
+      "client_ts",
+      "session_id",
+      "game_id",
+      "game_version",
+      "build_id",
+      "platform",
+      "seq",
+      "consent"
+    ],
+    "properties": {
+      "event_id": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F-]{32,36}$"
+      },
+      "event_type": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "schema_version": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "client_ts": {
+        "type": "integer",
+        "minimum": 1500000000000
+      },
+      "session_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "player_id": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 128
+      },
+      "device_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "game_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "game_version": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "build_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "platform": {
+        "enum": [
+          "pc",
+          "ps",
+          "xbox",
+          "switch",
+          "ios",
+          "android"
+        ]
+      },
+      "level_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "match_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "placement_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "ad_object_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "creative_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "campaign_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "ad_format": {
+        "enum": [
+          "placement",
+          "tv",
+          "radio",
+          null
+        ]
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "consent": {
+        "type": "object",
+        "required": [
+          "analytics",
+          "ad_tracking"
+        ],
+        "properties": {
+          "analytics": {
+            "type": "boolean"
+          },
+          "ad_tracking": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true
+      },
+      "data": {
+        "type": "object"
+      }
+    },
+    "additionalProperties": true
+  },
+  "types": {
+    "ad_object_spawned": {
+      "envelope_required": [
+        "placement_id",
+        "ad_object_id"
+      ],
+      "data": {
+        "type": "object",
+        "required": [
+          "surface_type",
+          "is_dynamic"
+        ],
+        "properties": {
+          "world_position": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "world_size_m": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "surface_type": {
+            "enum": [
+              "billboard",
+              "screen",
+              "prop",
+              "speaker"
+            ]
+          },
+          "is_dynamic": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "creative_loaded": {
+      "envelope_required": [
+        "placement_id",
+        "ad_object_id",
+        "creative_id"
+      ],
+      "data": {
+        "type": "object",
+        "required": [
+          "load_ms",
+          "creative_type"
+        ],
+        "properties": {
+          "load_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "creative_type": {
+            "enum": [
+              "image",
+              "video",
+              "audio",
+              "3d"
+            ]
+          },
+          "video_duration_ms": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "creative_load_failed": {
+      "envelope_required": [
+        "placement_id",
+        "ad_object_id"
+      ],
+      "data": {
+        "type": "object",
+        "required": [
+          "error_code",
+          "load_ms"
+        ],
+        "properties": {
+          "error_code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "load_ms": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "exposure_started": {
+      "envelope_required": [
+        "placement_id",
+        "ad_object_id"
+      ],
+      "data": {
+        "type": "object",
+        "required": [
+          "exposure_id",
+          "screen_share_pct",
+          "view_angle_deg",
+          "distance_m"
+        ],
+        "properties": {
+          "exposure_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "ad_play_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "screen_share_pct": {
+            "type": "number"
+          },
+          "view_angle_deg": {
+            "type": "number"
+          },
+          "distance_m": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "exposure_ended": {
+      "envelope_required": [
+        "placement_id",
+        "ad_object_id"
+      ],
+      "data": {
+        "type": "object",
+        "required": [
+          "exposure_id",
+          "duration_ms",
+          "viewable_ms",
+          "met_viewability",
+          "end_reason"
+        ],
+        "properties": {
+          "exposure_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "ad_play_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "viewable_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "met_viewability": {
+            "type": "boolean"
+          },
+          "max_screen_share_pct": {
+            "type": "number"
+          },
+          "avg_screen_share_pct": {
+            "type": "number"
+          },
+          "avg_unoccluded_pct": {
+            "type": "number"
+          },
+          "min_view_angle_deg": {
+            "type": "number"
+          },
+          "avg_distance_m": {
+            "type": "number"
+          },
+          "end_reason": {
+            "enum": [
+              "out_of_view",
+              "destroyed",
+              "level_end",
+              "session_end",
+              "play_changed",
+              "obscured",
+              "inferred"
+            ]
+          },
+          "video_ms_played": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "ad_interaction": {
+      "envelope_required": [
+        "placement_id",
+        "ad_object_id"
+      ],
+      "data": {
+        "type": "object",
+        "required": [
+          "interaction_type"
+        ],
+        "properties": {
+          "exposure_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ad_play_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "interaction_type": {
+            "enum": [
+              "look_at",
+              "aim_at",
+              "use",
+              "inspect",
+              "collide",
+              "collect",
+              "scan_qr",
+              "power_on",
+              "power_off",
+              "change_channel",
+              "volume_change"
+            ]
+          },
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "input_device": {
+            "enum": [
+              "mouse_keyboard",
+              "gamepad",
+              "touch",
+              "other"
+            ]
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "ad_click": {
+      "envelope_required": [
+        "placement_id",
+        "ad_object_id"
+      ],
+      "data": {
+        "type": "object",
+        "required": [
+          "click_type"
+        ],
+        "properties": {
+          "exposure_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "click_type": {
+            "enum": [
+              "open_url",
+              "open_store",
+              "open_overlay",
+              "redeem_code"
+            ]
+          },
+          "destination_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "ad_engagement_completed": {
+      "envelope_required": [
+        "placement_id",
+        "ad_object_id"
+      ],
+      "data": {
+        "type": "object",
+        "required": [
+          "engagement_type"
+        ],
+        "properties": {
+          "exposure_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ad_play_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "engagement_type": {
+            "enum": [
+              "video_complete",
+              "mini_game",
+              "reward_claimed",
+              "survey"
+            ]
+          },
+          "value": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "session_heartbeat": {
+      "envelope_required": [],
+      "data": {
+        "type": "object",
+        "required": [
+          "is_foreground",
+          "is_paused"
+        ],
+        "properties": {
+          "is_foreground": {
+            "type": "boolean"
+          },
+          "is_paused": {
+            "type": "boolean"
+          },
+          "fps_avg": {
+            "type": "number"
+          },
+          "plugin_ms_avg": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "ad_play_started": {
+      "envelope_required": [
+        "placement_id",
+        "ad_object_id",
+        "creative_id"
+      ],
+      "data": {
+        "type": "object",
+        "required": [
+          "ad_play_id",
+          "creative_duration_ms"
+        ],
+        "properties": {
+          "ad_play_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "creative_duration_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "ad_request_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "ad_play_ended": {
+      "envelope_required": [
+        "placement_id",
+        "ad_object_id"
+      ],
+      "data": {
+        "type": "object",
+        "required": [
+          "ad_play_id",
+          "played_ms",
+          "end_reason"
+        ],
+        "properties": {
+          "ad_play_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "played_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "end_reason": {
+            "enum": [
+              "completed",
+              "device_off",
+              "channel_changed",
+              "destroyed",
+              "session_end",
+              "level_end",
+              "error"
+            ]
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "audio_exposure_started": {
+      "envelope_required": [
+        "placement_id",
+        "ad_object_id"
+      ],
+      "data": {
+        "type": "object",
+        "required": [
+          "exposure_id",
+          "ad_play_id",
+          "perceived_volume_db"
+        ],
+        "properties": {
+          "exposure_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "ad_play_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "perceived_volume_db": {
+            "type": "number"
+          },
+          "distance_m": {
+            "type": "number"
+          },
+          "game_master_volume": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "audio_exposure_ended": {
+      "envelope_required": [
+        "placement_id",
+        "ad_object_id"
+      ],
+      "data": {
+        "type": "object",
+        "required": [
+          "exposure_id",
+          "ad_play_id",
+          "duration_ms",
+          "audible_ms",
+          "met_audibility"
+        ],
+        "properties": {
+          "exposure_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "ad_play_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "audible_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "met_audibility": {
+            "type": "boolean"
+          },
+          "avg_perceived_volume_db": {
+            "type": "number"
+          },
+          "was_muted_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "competing_audio": {
+            "type": "boolean"
+          },
+          "end_reason": {
+            "enum": [
+              "below_floor",
+              "play_ended",
+              "destroyed",
+              "level_end",
+              "session_end",
+              "obscured"
+            ]
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "ad_debug_sample": {
+      "envelope_required": [
+        "placement_id",
+        "ad_object_id"
+      ],
+      "data": {
+        "type": "object"
+      }
+    }
+  }
+}

@@ -1,0 +1,214 @@
+/**
+ * Demo catalog for Blind Sight. Level and placement names are placeholders until
+ * the real ad inventory walk with the Blind Sight team (Unreal guide, Step 11).
+ * Advertisers and brands are fictional.
+ */
+import { createHash, randomBytes } from 'node:crypto';
+import type { DB } from '../db.js';
+import { run, tx } from '../db.js';
+
+export const GAME_ID = 'blind_sight';
+
+export const LEVELS = [
+  { level_id: 'L01_Apartment', name: 'Apartment' },
+  { level_id: 'L02_Street', name: 'Rain Street' },
+  { level_id: 'L03_Diner', name: 'Night Diner' },
+  { level_id: 'L04_Subway', name: 'Subway Platform' },
+  { level_id: 'L05_Warehouse', name: 'Warehouse' },
+  { level_id: 'L_AdTest', name: 'Ad test room' },
+];
+
+/** quality = how visible/close the object usually is; drives the simulator's odds. */
+export const PLACEMENTS = [
+  { placement_id: 'bs_l01_apartment_tv_01', level_id: 'L01_Apartment', name: 'Living room TV', ad_format: 'tv', surface_type: 'screen', size: [1.2, 0.7], swappable: 1, quality: 0.85 },
+  { placement_id: 'bs_l01_apartment_radio_01', level_id: 'L01_Apartment', name: 'Kitchen radio', ad_format: 'radio', surface_type: 'speaker', size: [0.3, 0.2], swappable: 1, quality: 0.7 },
+  { placement_id: 'bs_l01_apartment_can_01', level_id: 'L01_Apartment', name: 'Energy drink can on desk', ad_format: 'placement', surface_type: 'prop', size: [0.07, 0.12], swappable: 0, quality: 0.45 },
+  { placement_id: 'bs_l02_street_billboard_01', level_id: 'L02_Street', name: 'Rooftop billboard', ad_format: 'placement', surface_type: 'billboard', size: [8, 4], swappable: 1, quality: 0.8 },
+  { placement_id: 'bs_l02_street_poster_01', level_id: 'L02_Street', name: 'Bus stop poster', ad_format: 'placement', surface_type: 'billboard', size: [1.2, 1.8], swappable: 1, quality: 0.6 },
+  { placement_id: 'bs_l02_street_vending_01', level_id: 'L02_Street', name: 'Vending machine', ad_format: 'placement', surface_type: 'prop', size: [1, 1.9], swappable: 0, quality: 0.65 },
+  { placement_id: 'bs_l03_diner_tv_01', level_id: 'L03_Diner', name: 'Diner counter TV', ad_format: 'tv', surface_type: 'screen', size: [0.9, 0.5], swappable: 1, quality: 0.75 },
+  { placement_id: 'bs_l03_diner_radio_01', level_id: 'L03_Diner', name: 'Diner jukebox radio', ad_format: 'radio', surface_type: 'speaker', size: [0.6, 1.2], swappable: 1, quality: 0.8 },
+  { placement_id: 'bs_l03_diner_coffee_01', level_id: 'L03_Diner', name: 'Coffee cups on counter', ad_format: 'placement', surface_type: 'prop', size: [0.1, 0.12], swappable: 0, quality: 0.4 },
+  { placement_id: 'bs_l04_subway_poster_01', level_id: 'L04_Subway', name: 'Platform poster, north wall', ad_format: 'placement', surface_type: 'billboard', size: [2, 1.4], swappable: 1, quality: 0.55 },
+  { placement_id: 'bs_l04_subway_poster_02', level_id: 'L04_Subway', name: 'Platform poster, stairs', ad_format: 'placement', surface_type: 'billboard', size: [2, 1.4], swappable: 1, quality: 0.35 },
+  { placement_id: 'bs_l04_subway_tv_01', level_id: 'L04_Subway', name: 'Arrivals screen', ad_format: 'tv', surface_type: 'screen', size: [1.6, 0.9], swappable: 1, quality: 0.5 },
+  { placement_id: 'bs_l04_subway_radio_01', level_id: 'L04_Subway', name: 'Platform PA speaker', ad_format: 'radio', surface_type: 'speaker', size: [0.4, 0.4], swappable: 1, quality: 0.55 },
+  { placement_id: 'bs_l05_warehouse_radio_01', level_id: 'L05_Warehouse', name: 'Workbench radio', ad_format: 'radio', surface_type: 'speaker', size: [0.3, 0.2], swappable: 1, quality: 0.6 },
+  { placement_id: 'bs_l05_warehouse_crate_01', level_id: 'L05_Warehouse', name: 'Branded shipping crates', ad_format: 'placement', surface_type: 'prop', size: [1.2, 1.2], swappable: 0, quality: 0.5 },
+] as const;
+
+/**
+ * The ad test room (browser test scene in web-demo/ and the AdTest actors in the Unreal project).
+ * Not simulated: everything these placements report comes from a real client.
+ */
+export const TEST_PLACEMENTS = [
+  { placement_id: 'bs_adtest_wine_bottle_01', level_id: 'L_AdTest', name: 'Amryn wine bottle on the table', ad_format: 'placement', surface_type: 'prop',
+    size: [0.085, 0.1], swappable: 0, blocked: [] as string[], allowed: [] as string[] },
+  // Only lifestyle/community advertisers (the AAGC deal) may serve on this TV.
+  { placement_id: 'bs_adtest_tv_01', level_id: 'L_AdTest', name: 'Lounge TV', ad_format: 'tv', surface_type: 'screen',
+    size: [1.2, 0.68], swappable: 1, blocked: [] as string[], allowed: ['IAB18'] },
+];
+
+/** YouTube uploads playlist of the Asian American Girl Club channel (channel UCIx3nx3lB-BU8pVaX36s0wA). */
+export const AAGC_UPLOADS_PLAYLIST = 'UUIx3nx3lB-BU8pVaX36s0wA';
+
+export const DRAFT_PLACEMENTS = [
+  { placement_id: 'bs_l05_warehouse_tv_01', level_id: 'L05_Warehouse', name: 'Security monitor', ad_format: 'tv', surface_type: 'screen', size: [0.5, 0.4], swappable: 1 },
+];
+
+const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+/** Deterministic UUID-shaped ids so the demo data is stable across reseeds. */
+const did = (s: string) => { const h = sha(s); return `${h.slice(0, 8)}-${h.slice(8, 12)}-7${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`; };
+
+export const ADVERTISERS = [
+  { advertiser_id: did('adv_nightowl'), name: 'Nightowl Energy', category: 'IAB8-5' /* food & drink: beverages */ },
+  { advertiser_id: did('adv_lumen'), name: 'Lumen Audio', category: 'IAB19-1' /* consumer electronics */ },
+  { advertiser_id: did('adv_kettle'), name: 'Kettle & Crate Coffee', category: 'IAB8-5' },
+  { advertiser_id: did('adv_vantage'), name: 'Vantage Motors', category: 'IAB2' /* automotive */ },
+  { advertiser_id: did('adv_house'), name: 'Blind Sight (house)', category: 'house' },
+  { advertiser_id: did('adv_amryn'), name: 'Amryn', category: 'IAB8-18' /* wine; alcohol rules apply */ },
+  { advertiser_id: did('adv_aagc'), name: 'Asian American Girl Club', category: 'IAB18' /* style & fashion */ },
+];
+const A = Object.fromEntries(ADVERTISERS.map((a) => [a.name.split(' ')[0].toLowerCase(), a.advertiser_id]));
+A.aagc = did('adv_aagc');
+
+export interface SeedBuild { build_id: string; version: string; environment: 'dev' | 'staging' | 'prod'; build_key: string; signing_secret: string; allowlisted: number }
+export const BUILDS: SeedBuild[] = [
+  { build_id: 'bs-1.2.0-win64-shipping-4821', version: '1.2.0', environment: 'prod', build_key: 'bk_dev_bs120', signing_secret: 'dev-secret-bs120-do-not-ship', allowlisted: 1 },
+  { build_id: 'bs-1.2.1-win64-shipping-4907', version: '1.2.1', environment: 'prod', build_key: 'bk_dev_bs121', signing_secret: 'dev-secret-bs121-do-not-ship', allowlisted: 1 },
+  { build_id: 'bs-1.3.0-win64-development-5002', version: '1.3.0', environment: 'dev', build_key: 'bk_dev_bs130', signing_secret: 'dev-secret-bs130-do-not-ship', allowlisted: 1 },
+  // Browser test scene (web-demo/). Staging, so its traffic shows in reports (dev builds are excluded as invalid traffic).
+  { build_id: 'bs-adtest-web-staging-1', version: '0.9.0-web', environment: 'staging', build_key: 'bk_dev_web_adtest', signing_secret: 'dev-secret-web-adtest-do-not-ship', allowlisted: 1 },
+  // Unreal editor / test builds with the AdTest actors (Plugins/InGameAds in the blind-sight project).
+  { build_id: 'bs-adtest-ue-staging-1', version: '0.9.0-ue', environment: 'staging', build_key: 'bk_dev_ue_adtest', signing_secret: 'dev-secret-ue-adtest-do-not-ship', allowlisted: 1 },
+  { build_id: 'bs-1.1.0-win64-shipping-4410', version: '1.1.0', environment: 'prod', build_key: 'bk_dev_bs110', signing_secret: 'dev-secret-bs110-do-not-ship', allowlisted: 0 },
+];
+
+export const DEV_TOKENS = {
+  admin: 'dev-admin-token',
+  ops: 'dev-ops-token',
+  advertiser_lumen: 'dev-lumen-token',
+};
+
+interface CampaignSeed {
+  key: string; advertiser: string; name: string; billing_unit: 'flat' | 'cpm_viewable' | 'cpm_audible'; rate: number; budget: number;
+  line_items: { key: string; name: string; priority: string; ad_format: 'tv' | 'radio' | 'placement'; goal: number | null; freq_cap: number | null; targeting: object;
+    creatives: { name: string; type: 'video' | 'audio' | 'image' | '3d'; duration_ms?: number; weight?: number; rendition?: object }[] }[];
+}
+
+const CAMPAIGNS: CampaignSeed[] = [
+  { key: 'nightowl', advertiser: 'nightowl', name: 'Night Shift sponsorship', billing_unit: 'flat', rate: 25000, budget: 25000,
+    line_items: [{ key: 'nightowl_props', name: 'Branded props (can, vending machine)', priority: 'sponsorship', ad_format: 'placement', goal: null, freq_cap: null,
+      targeting: { placements: ['bs_l01_apartment_can_01', 'bs_l02_street_vending_01'] },
+      creatives: [{ name: 'Nightowl can and machine wrap v1', type: '3d' }] }] },
+  { key: 'kettle_props', advertiser: 'kettle', name: 'Diner counter sponsorship', billing_unit: 'flat', rate: 6000, budget: 6000,
+    line_items: [{ key: 'kettle_cups', name: 'Branded coffee cups', priority: 'sponsorship', ad_format: 'placement', goal: null, freq_cap: null,
+      targeting: { placements: ['bs_l03_diner_coffee_01'] }, creatives: [{ name: 'Kettle & Crate cup decal', type: '3d' }] }] },
+  { key: 'vantage_crates', advertiser: 'vantage', name: 'Warehouse crates', billing_unit: 'flat', rate: 4000, budget: 4000,
+    line_items: [{ key: 'vantage_crates', name: 'Branded crates', priority: 'sponsorship', ad_format: 'placement', goal: null, freq_cap: null,
+      targeting: { placements: ['bs_l05_warehouse_crate_01'] }, creatives: [{ name: 'Vantage parts crate stencil', type: '3d' }] }] },
+  { key: 'lumen', advertiser: 'lumen', name: 'Hear Everything launch', billing_unit: 'cpm_viewable', rate: 18, budget: 2200,
+    line_items: [
+      { key: 'lumen_tv', name: 'TV video, all levels', priority: 'guaranteed', ad_format: 'tv', goal: 32000, freq_cap: 6, targeting: { games: ['blind_sight'] },
+        creatives: [{ name: 'Lumen Pro 15s', type: 'video', duration_ms: 15000, weight: 2 }, { name: 'Lumen Pro 30s', type: 'video', duration_ms: 30000, weight: 1 }] },
+      { key: 'lumen_posters', name: 'Swappable posters and billboard', priority: 'guaranteed', ad_format: 'placement', goal: 26000, freq_cap: null,
+        targeting: { placements: ['bs_l02_street_billboard_01', 'bs_l02_street_poster_01', 'bs_l04_subway_poster_01', 'bs_l04_subway_poster_02'] },
+        creatives: [{ name: 'Lumen Pro key art', type: 'image' }] },
+    ] },
+  { key: 'kettle', advertiser: 'kettle', name: 'Morning Radio', billing_unit: 'cpm_audible', rate: 12, budget: 700,
+    line_items: [{ key: 'kettle_radio', name: 'Radio spots', priority: 'guaranteed', ad_format: 'radio', goal: 30000, freq_cap: 8, targeting: { games: ['blind_sight'] },
+      creatives: [{ name: 'Kettle jingle 15s', type: 'audio', duration_ms: 15000 }, { name: 'Kettle jingle 30s', type: 'audio', duration_ms: 30000 }] }] },
+  { key: 'vantage', advertiser: 'vantage', name: 'Drive Into the Dark', billing_unit: 'cpm_viewable', rate: 22, budget: 1400,
+    line_items: [
+      { key: 'vantage_tv', name: 'TV video', priority: 'programmatic', ad_format: 'tv', goal: 8000, freq_cap: 4, targeting: { games: ['blind_sight'] },
+        creatives: [{ name: 'Vantage Nightline 30s', type: 'video', duration_ms: 30000 }] },
+      { key: 'vantage_radio', name: 'Radio spots', priority: 'programmatic', ad_format: 'radio', goal: 4000, freq_cap: 4, targeting: { games: ['blind_sight'] },
+        creatives: [{ name: 'Vantage Nightline radio 30s', type: 'audio', duration_ms: 30000 }] },
+    ] },
+  { key: 'amryn', advertiser: 'amryn', name: 'Amryn tabletop placement', billing_unit: 'flat', rate: 1500, budget: 1500,
+    line_items: [{ key: 'amryn_bottle', name: 'Wine bottle in the ad test room', priority: 'sponsorship', ad_format: 'placement', goal: null, freq_cap: null,
+      targeting: { placements: ['bs_adtest_wine_bottle_01'] }, creatives: [{ name: 'Amryn bottle with watercolor label', type: '3d' }] }] },
+  { key: 'aagc', advertiser: 'aagc', name: 'AAGC channel videos', billing_unit: 'cpm_viewable', rate: 15, budget: 500,
+    line_items: [{ key: 'aagc_tv', name: 'YouTube uploads on the lounge TV', priority: 'programmatic', ad_format: 'tv', goal: null, freq_cap: null,
+      targeting: { placements: ['bs_adtest_tv_01'] },
+      creatives: [{ name: 'AAGC YouTube uploads', type: 'video', rendition: { mime: 'video/youtube', youtube_playlist_id: AAGC_UPLOADS_PLAYLIST,
+        url: `https://www.youtube.com/embed/videoseries?list=${AAGC_UPLOADS_PLAYLIST}` } }] }] },
+  { key: 'house', advertiser: 'blind', name: 'House promos', billing_unit: 'flat', rate: 0, budget: 0,
+    line_items: [
+      { key: 'house_tv', name: 'In-world news channel', priority: 'house', ad_format: 'tv', goal: null, freq_cap: null, targeting: {},
+        creatives: [{ name: 'Channel 9 news bumper', type: 'video', duration_ms: 20000 }] },
+      { key: 'house_radio', name: 'In-world radio DJ', priority: 'house', ad_format: 'radio', goal: null, freq_cap: null, targeting: {},
+        creatives: [{ name: 'Night DJ station ID', type: 'audio', duration_ms: 15000 }] },
+    ] },
+];
+
+export const ids = {
+  campaign: (k: string) => did('cmp_' + k),
+  lineItem: (k: string) => did('li_' + k),
+  creative: (k: string, n: string) => did('cr_' + k + n),
+};
+
+/** Writes the full control-plane catalog. Flights run from `start` to `end` (ISO). */
+export function seedCatalog(db: DB, start: string, end: string) {
+  tx(db, () => {
+    run(db, `INSERT INTO games (game_id, name, engine, age_rating, status, player_id_salt) VALUES (?,?,?,?,?,?)`,
+      GAME_ID, 'Blind Sight', 'unreal', 'M', 'active', 'bs-demo-salt-' + sha('salt').slice(0, 8));
+    for (const b of BUILDS) {
+      run(db, `INSERT INTO builds (build_id, game_id, version, platform, environment, build_key, signing_secret, allowlisted, ads_enabled)
+        VALUES (?,?,?,?,?,?,?,?,1)`, b.build_id, GAME_ID, b.version, 'pc', b.environment, b.build_key, b.signing_secret, b.allowlisted);
+    }
+    for (const l of LEVELS) run(db, `INSERT INTO levels (level_id, game_id, name, map_asset_path) VALUES (?,?,?,?)`,
+      l.level_id, GAME_ID, l.name, `/Game/Maps/${l.level_id}`);
+    for (const p of PLACEMENTS) {
+      run(db, `INSERT INTO placements (placement_id, game_id, level_id, name, ad_format, surface_type, world_size_m, swappable, blocked_categories, status)
+        VALUES (?,?,?,?,?,?,?,?,?,?)`, p.placement_id, GAME_ID, p.level_id, p.name, p.ad_format, p.surface_type, JSON.stringify(p.size), p.swappable,
+        JSON.stringify(['IAB7-39' /* gambling */, 'IAB8-5-alcohol']), 'active');
+    }
+    for (const p of TEST_PLACEMENTS) {
+      run(db, `INSERT INTO placements (placement_id, game_id, level_id, name, ad_format, surface_type, world_size_m, swappable, blocked_categories, allowed_categories, status)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)`, p.placement_id, GAME_ID, p.level_id, p.name, p.ad_format, p.surface_type, JSON.stringify(p.size), p.swappable,
+        JSON.stringify(p.blocked), JSON.stringify(p.allowed), 'active');
+    }
+    for (const p of DRAFT_PLACEMENTS) {
+      run(db, `INSERT INTO placements (placement_id, game_id, level_id, name, ad_format, surface_type, world_size_m, swappable, status)
+        VALUES (?,?,?,?,?,?,?,?,?)`, p.placement_id, GAME_ID, p.level_id, p.name, p.ad_format, p.surface_type, JSON.stringify(p.size), p.swappable, 'draft');
+    }
+    for (const a of ADVERTISERS) run(db, `INSERT INTO advertisers (advertiser_id, name, category) VALUES (?,?,?)`, a.advertiser_id, a.name, a.category);
+    for (const c of CAMPAIGNS) {
+      const advId = A[c.advertiser];
+      run(db, `INSERT INTO campaigns (campaign_id, advertiser_id, name, start_at, end_at, budget, billing_unit, rate, status) VALUES (?,?,?,?,?,?,?,?,?)`,
+        ids.campaign(c.key), advId, c.name, start, end, c.budget, c.billing_unit, c.rate, 'active');
+      for (const li of c.line_items) {
+        run(db, `INSERT INTO line_items (line_item_id, campaign_id, name, priority, ad_format, goal_impressions, pacing, freq_cap, targeting, status)
+          VALUES (?,?,?,?,?,?,?,?,?,?)`, ids.lineItem(li.key), ids.campaign(c.key), li.name, li.priority, li.ad_format, li.goal, 'even', li.freq_cap,
+          JSON.stringify(li.targeting), 'active');
+        for (const cr of li.creatives) {
+          const crId = ids.creative(li.key, cr.name);
+          const ext = cr.type === 'video' ? 'mp4' : cr.type === 'audio' ? 'ogg' : cr.type === 'image' ? 'png' : 'uasset';
+          const h = sha(crId);
+          run(db, `INSERT OR IGNORE INTO creatives (creative_id, advertiser_id, name, type, source_uri, renditions, loudness_lufs, review_status, version)
+            VALUES (?,?,?,?,?,?,?,?,1)`, crId, advId, cr.name, cr.type, `s3://creatives-src/${h}.${ext}`,
+            JSON.stringify(cr.rendition ? [cr.rendition] : [{ sha256: h, ext, mime: cr.type === 'video' ? 'video/mp4' : cr.type === 'audio' ? 'audio/ogg' : 'image/png',
+              bytes: cr.type === 'video' ? 2_400_000 : 180_000, duration_ms: cr.duration_ms ?? null, width: cr.type === 'video' || cr.type === 'image' ? 1280 : null,
+              height: cr.type === 'video' || cr.type === 'image' ? 720 : null }]),
+            cr.type === 'audio' || cr.type === 'video' ? -16 : null, 'approved');
+          run(db, `INSERT INTO creative_assignments (line_item_id, creative_id, weight) VALUES (?,?,?)`, ids.lineItem(li.key), crId, cr.weight ?? 1);
+        }
+      }
+    }
+    run(db, `INSERT INTO users (user_id, email, role, advertiser_id, api_token) VALUES (?,?,?,?,?)`, did('u_admin'), 'admin@studio.local', 'admin', null, DEV_TOKENS.admin);
+    run(db, `INSERT INTO users (user_id, email, role, advertiser_id, api_token) VALUES (?,?,?,?,?)`, did('u_ops'), 'ops@studio.local', 'ops', null, DEV_TOKENS.ops);
+    run(db, `INSERT INTO users (user_id, email, role, advertiser_id, api_token) VALUES (?,?,?,?,?)`, did('u_lumen'), 'buyer@lumen.example', 'advertiser_viewer', A.lumen, DEV_TOKENS.advertiser_lumen);
+  });
+}
+
+/** Static (baked-in) creatives for non-swappable placements, as set in the component's StaticCreativeId. */
+export const STATIC_CREATIVES: Record<string, { campaign: string; lineItem: string; creative: string }> = {
+  bs_l01_apartment_can_01: { campaign: 'nightowl', lineItem: 'nightowl_props', creative: 'Nightowl can and machine wrap v1' },
+  bs_l02_street_vending_01: { campaign: 'nightowl', lineItem: 'nightowl_props', creative: 'Nightowl can and machine wrap v1' },
+  bs_l03_diner_coffee_01: { campaign: 'kettle_props', lineItem: 'kettle_cups', creative: 'Kettle & Crate cup decal' },
+  bs_l05_warehouse_crate_01: { campaign: 'vantage_crates', lineItem: 'vantage_crates', creative: 'Vantage parts crate stencil' },
+  bs_adtest_wine_bottle_01: { campaign: 'amryn', lineItem: 'amryn_bottle', creative: 'Amryn bottle with watercolor label' },
+};
+
+export const randomSecret = () => randomBytes(16).toString('hex');

@@ -1,0 +1,318 @@
+-- Local development schema (SQLite).
+-- Control-plane tables mirror the PostgreSQL model and data-plane tables mirror the
+-- ClickHouse tables in the product docs (tab 3, "Data model and event schema").
+-- Column names match so the SQL in src/lib/metrics.ts ports to ClickHouse with
+-- minor dialect changes (countDistinct, toDate, etc.).
+
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+
+-- ───────────── Control plane ─────────────
+
+CREATE TABLE IF NOT EXISTS games (
+  game_id     TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  engine      TEXT NOT NULL DEFAULT 'unreal',
+  age_rating  TEXT,
+  status      TEXT NOT NULL DEFAULT 'active',
+  player_id_salt TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS builds (
+  build_id       TEXT PRIMARY KEY,
+  game_id        TEXT NOT NULL REFERENCES games(game_id),
+  version        TEXT NOT NULL,
+  platform       TEXT NOT NULL,
+  environment    TEXT NOT NULL CHECK (environment IN ('dev','staging','prod')),
+  build_key      TEXT NOT NULL UNIQUE,      -- sent as X-Ads-Key
+  signing_secret TEXT NOT NULL,             -- HMAC secret; never returned by the API
+  allowlisted    INTEGER NOT NULL DEFAULT 1,
+  ads_enabled    INTEGER NOT NULL DEFAULT 1,
+  created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE TABLE IF NOT EXISTS levels (
+  level_id       TEXT NOT NULL,
+  game_id        TEXT NOT NULL REFERENCES games(game_id),
+  name           TEXT NOT NULL,
+  map_asset_path TEXT,
+  PRIMARY KEY (game_id, level_id)
+);
+
+CREATE TABLE IF NOT EXISTS placements (
+  placement_id       TEXT PRIMARY KEY,          -- readable slug, stable forever
+  game_id            TEXT NOT NULL REFERENCES games(game_id),
+  level_id           TEXT NOT NULL,
+  name               TEXT,
+  ad_format          TEXT NOT NULL CHECK (ad_format IN ('placement','tv','radio')),
+  surface_type       TEXT NOT NULL DEFAULT 'prop',
+  world_size_m       TEXT,                      -- JSON [w,h]
+  swappable          INTEGER NOT NULL DEFAULT 0,
+  allowed_categories TEXT NOT NULL DEFAULT '[]',
+  blocked_categories TEXT NOT NULL DEFAULT '[]',
+  floor_cpm          REAL,
+  status             TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','active','paused','archived')),
+  created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE TABLE IF NOT EXISTS advertisers (
+  advertiser_id      TEXT PRIMARY KEY,
+  name               TEXT NOT NULL,
+  category           TEXT,
+  contacts           TEXT NOT NULL DEFAULT '[]',
+  brand_safety_rules TEXT NOT NULL DEFAULT '{}'
+);
+
+CREATE TABLE IF NOT EXISTS campaigns (
+  campaign_id   TEXT PRIMARY KEY,
+  advertiser_id TEXT NOT NULL REFERENCES advertisers(advertiser_id),
+  name          TEXT NOT NULL,
+  start_at      TEXT NOT NULL,
+  end_at        TEXT NOT NULL,
+  budget        REAL,
+  billing_unit  TEXT NOT NULL CHECK (billing_unit IN ('flat','cpm_viewable','cpm_audible')),
+  rate          REAL,                      -- CPM or flat fee, for revenue estimates
+  status        TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('draft','active','paused','ended'))
+);
+
+CREATE TABLE IF NOT EXISTS line_items (
+  line_item_id      TEXT PRIMARY KEY,
+  campaign_id       TEXT NOT NULL REFERENCES campaigns(campaign_id),
+  name              TEXT NOT NULL,
+  priority          TEXT NOT NULL CHECK (priority IN ('sponsorship','guaranteed','programmatic','house')),
+  ad_format         TEXT NOT NULL CHECK (ad_format IN ('placement','tv','radio')),
+  goal_impressions  INTEGER,
+  pacing            TEXT NOT NULL DEFAULT 'even' CHECK (pacing IN ('even','asap')),
+  freq_cap          INTEGER,               -- per player per day
+  targeting         TEXT NOT NULL DEFAULT '{}',
+  demand_partner_id TEXT,
+  status            TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused'))
+);
+
+CREATE TABLE IF NOT EXISTS creatives (
+  creative_id   TEXT PRIMARY KEY,
+  advertiser_id TEXT NOT NULL REFERENCES advertisers(advertiser_id),
+  name          TEXT NOT NULL,
+  type          TEXT NOT NULL CHECK (type IN ('image','video','audio','3d')),
+  source_uri    TEXT,
+  renditions    TEXT NOT NULL DEFAULT '[]',
+  loudness_lufs REAL,
+  review_status TEXT NOT NULL DEFAULT 'pending' CHECK (review_status IN ('pending','ready','approved','rejected')),
+  version       INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS creative_assignments (
+  line_item_id TEXT NOT NULL REFERENCES line_items(line_item_id),
+  creative_id  TEXT NOT NULL REFERENCES creatives(creative_id),
+  weight       INTEGER NOT NULL DEFAULT 1,
+  start_at     TEXT,
+  end_at       TEXT,
+  PRIMARY KEY (line_item_id, creative_id)
+);
+
+CREATE TABLE IF NOT EXISTS users (
+  user_id       TEXT PRIMARY KEY,
+  email         TEXT NOT NULL UNIQUE,
+  role          TEXT NOT NULL CHECK (role IN ('admin','ops','advertiser_viewer')),
+  advertiser_id TEXT REFERENCES advertisers(advertiser_id),
+  api_token     TEXT NOT NULL UNIQUE      -- local dev stand-in for OIDC bearer tokens
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  user_id    TEXT,
+  entity     TEXT NOT NULL,
+  entity_id  TEXT NOT NULL,
+  action     TEXT NOT NULL,
+  diff       TEXT NOT NULL
+);
+
+-- Ad decisions (served ads), used for frequency caps, pacing and reconciliation.
+CREATE TABLE IF NOT EXISTS ad_decisions (
+  ad_request_id TEXT PRIMARY KEY,
+  ts            INTEGER NOT NULL,
+  day           TEXT NOT NULL,
+  session_id    TEXT NOT NULL,
+  player_id     TEXT,
+  placement_id  TEXT NOT NULL,
+  line_item_id  TEXT NOT NULL,
+  campaign_id   TEXT NOT NULL,
+  creative_id   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_decisions_li_day ON ad_decisions(line_item_id, day);
+CREATE INDEX IF NOT EXISTS ix_decisions_player ON ad_decisions(player_id, line_item_id, day);
+
+-- ───────────── Data plane ─────────────
+
+-- Every received event that passed envelope checks (all types). Dedup key: event_id.
+CREATE TABLE IF NOT EXISTS events_raw (
+  event_id       TEXT PRIMARY KEY,
+  event_type     TEXT NOT NULL,
+  schema_version INTEGER NOT NULL,
+  client_ts      INTEGER NOT NULL,
+  server_ts      INTEGER NOT NULL,
+  day            TEXT NOT NULL,            -- UTC day of client_ts
+  batch_id       TEXT NOT NULL,
+  session_id     TEXT NOT NULL,
+  player_id      TEXT,
+  game_id        TEXT NOT NULL,
+  build_id       TEXT NOT NULL,
+  platform       TEXT NOT NULL,
+  region         TEXT,
+  level_id       TEXT,
+  placement_id   TEXT,
+  ad_object_id   TEXT,
+  creative_id    TEXT,
+  campaign_id    TEXT,
+  ad_format      TEXT,
+  seq            INTEGER,
+  clock_skew     INTEGER NOT NULL DEFAULT 0,
+  data           TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_raw_type_day ON events_raw(event_type, day);
+CREATE INDEX IF NOT EXISTS ix_raw_session ON events_raw(session_id);
+
+CREATE TABLE IF NOT EXISTS events_rejected (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_id    TEXT,
+  batch_id    TEXT,
+  event_type  TEXT,
+  build_id    TEXT,
+  platform    TEXT,
+  server_ts   INTEGER NOT NULL,
+  day         TEXT NOT NULL,
+  reason_code TEXT NOT NULL,
+  detail      TEXT,
+  payload     TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_rej_day ON events_rejected(day, reason_code);
+
+-- Shared dimension columns on every fact table:
+-- day, game_id, build_id, platform, region, level_id, placement_id, ad_format,
+-- creative_id, campaign_id, session_id, player_id
+
+CREATE TABLE IF NOT EXISTS exposures (
+  exposure_id          TEXT PRIMARY KEY,
+  day TEXT NOT NULL, game_id TEXT NOT NULL, build_id TEXT, platform TEXT NOT NULL, region TEXT,
+  level_id TEXT, placement_id TEXT NOT NULL, ad_format TEXT, creative_id TEXT, campaign_id TEXT,
+  session_id TEXT NOT NULL, player_id TEXT,
+  ad_object_id         TEXT,
+  ad_play_id           TEXT,
+  started_ts           INTEGER,
+  ended_ts             INTEGER,
+  duration_ms          INTEGER NOT NULL DEFAULT 0,
+  viewable_ms          INTEGER NOT NULL DEFAULT 0,
+  met_viewability      INTEGER NOT NULL DEFAULT 0,
+  max_screen_share_pct REAL, avg_screen_share_pct REAL, avg_unoccluded_pct REAL,
+  min_view_angle_deg   REAL, avg_distance_m REAL,
+  video_ms_played      INTEGER,
+  end_reason           TEXT,              -- NULL while open; 'inferred' when closed server-side
+  clock_skew           INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_exp_day ON exposures(day, placement_id);
+CREATE INDEX IF NOT EXISTS ix_exp_session ON exposures(session_id);
+CREATE INDEX IF NOT EXISTS ix_exp_play ON exposures(ad_play_id);
+
+CREATE TABLE IF NOT EXISTS audio_exposures (
+  exposure_id          TEXT PRIMARY KEY,
+  day TEXT NOT NULL, game_id TEXT NOT NULL, build_id TEXT, platform TEXT NOT NULL, region TEXT,
+  level_id TEXT, placement_id TEXT NOT NULL, ad_format TEXT, creative_id TEXT, campaign_id TEXT,
+  session_id TEXT NOT NULL, player_id TEXT,
+  ad_object_id         TEXT,
+  ad_play_id           TEXT,
+  started_ts           INTEGER,
+  ended_ts             INTEGER,
+  start_volume_db      REAL,
+  distance_m           REAL,
+  duration_ms          INTEGER NOT NULL DEFAULT 0,
+  audible_ms           INTEGER NOT NULL DEFAULT 0,
+  met_audibility       INTEGER NOT NULL DEFAULT 0,
+  avg_perceived_volume_db REAL,
+  was_muted_ms         INTEGER NOT NULL DEFAULT 0,
+  competing_audio      INTEGER NOT NULL DEFAULT 0,
+  end_reason           TEXT,
+  clock_skew           INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_aexp_day ON audio_exposures(day, placement_id);
+CREATE INDEX IF NOT EXISTS ix_aexp_play ON audio_exposures(ad_play_id);
+
+CREATE TABLE IF NOT EXISTS ad_plays (
+  ad_play_id           TEXT PRIMARY KEY,
+  day TEXT NOT NULL, game_id TEXT NOT NULL, build_id TEXT, platform TEXT NOT NULL, region TEXT,
+  level_id TEXT, placement_id TEXT NOT NULL, ad_format TEXT, creative_id TEXT, campaign_id TEXT,
+  session_id TEXT NOT NULL, player_id TEXT,
+  ad_object_id         TEXT,
+  ad_request_id        TEXT,
+  creative_duration_ms INTEGER,
+  started_ts           INTEGER,
+  ended_ts             INTEGER,
+  played_ms            INTEGER,
+  end_reason           TEXT,
+  clock_skew           INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_plays_day ON ad_plays(day, placement_id);
+
+CREATE TABLE IF NOT EXISTS interactions (
+  event_id             TEXT PRIMARY KEY,
+  day TEXT NOT NULL, game_id TEXT NOT NULL, build_id TEXT, platform TEXT NOT NULL, region TEXT,
+  level_id TEXT, placement_id TEXT NOT NULL, ad_format TEXT, creative_id TEXT, campaign_id TEXT,
+  session_id TEXT NOT NULL, player_id TEXT,
+  kind                 TEXT NOT NULL CHECK (kind IN ('interaction','click','engagement')),
+  subtype              TEXT NOT NULL,     -- interaction_type / click_type / engagement_type
+  exposure_id          TEXT,
+  ad_play_id           TEXT,
+  client_ts            INTEGER NOT NULL,
+  duration_ms          INTEGER,
+  value                REAL,
+  deduped              INTEGER NOT NULL DEFAULT 0,  -- 1 = repeat of same type within 2 s; not counted
+  clock_skew           INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_int_day ON interactions(day, placement_id);
+CREATE INDEX IF NOT EXISTS ix_int_exp ON interactions(exposure_id);
+CREATE INDEX IF NOT EXISTS ix_int_session ON interactions(session_id, placement_id, subtype);
+CREATE INDEX IF NOT EXISTS ix_aexp_session ON audio_exposures(session_id);
+CREATE INDEX IF NOT EXISTS ix_plays_session ON ad_plays(session_id);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  session_id     TEXT PRIMARY KEY,
+  game_id        TEXT NOT NULL,
+  build_id       TEXT NOT NULL,
+  platform       TEXT NOT NULL,
+  region         TEXT,
+  player_id      TEXT,
+  consent_analytics  INTEGER,
+  consent_ad_tracking INTEGER,
+  first_ts       INTEGER NOT NULL,
+  last_ts        INTEGER NOT NULL,
+  last_heartbeat_ts INTEGER,
+  heartbeats     INTEGER NOT NULL DEFAULT 0,
+  max_seq        INTEGER NOT NULL DEFAULT 0,
+  event_count    INTEGER NOT NULL DEFAULT 0,
+  fps_sum        REAL NOT NULL DEFAULT 0,
+  ivt_flag       TEXT                     -- NULL, 'ivt_general' or 'ivt_suspect'
+);
+
+CREATE INDEX IF NOT EXISTS ix_sessions_ivt ON sessions(ivt_flag);
+
+-- Frozen daily billing snapshot. Never updated; corrections are new rows with correction_id.
+CREATE TABLE IF NOT EXISTS billable_daily (
+  day TEXT NOT NULL, game_id TEXT NOT NULL, campaign_id TEXT, creative_id TEXT,
+  placement_id TEXT NOT NULL, ad_format TEXT, platform TEXT NOT NULL, region TEXT,
+  rendered_impressions INTEGER NOT NULL,
+  viewable_impressions INTEGER NOT NULL,
+  viewable_ms          INTEGER NOT NULL,
+  audible_impressions  INTEGER NOT NULL,
+  audible_ms           INTEGER NOT NULL,
+  ad_plays             INTEGER NOT NULL,
+  interactions         INTEGER NOT NULL,
+  correction_id        TEXT,
+  finalized_at         TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_billable_day ON billable_daily(day);
+
+CREATE TABLE IF NOT EXISTS finalized_days (
+  day          TEXT PRIMARY KEY,
+  finalized_at TEXT NOT NULL
+);

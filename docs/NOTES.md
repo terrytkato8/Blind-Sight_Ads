@@ -1,0 +1,57 @@
+# Build notes: decisions, deviations, assumptions
+
+## Stack: local-first, production-shaped
+
+The architecture doc plans Go services, Kafka, ClickHouse and Postgres. This build runs as **one Node/TypeScript process on SQLite**
+so it starts with `npm start` and no infrastructure. It keeps the production shape so the move is a port, not a rewrite:
+
+* Tables and columns mirror the planned schemas: control plane (`games`, `builds`, `placements`, `campaigns`, `line_items`, `creatives`,
+  `creative_assignments`, `users`, `audit_log`) is Postgres-shaped; data plane (`events_raw`, `exposures`, `audio_exposures`, `ad_plays`,
+  `interactions`, `sessions`, `billable_daily`) is ClickHouse-shaped. The metric SQL in `backend/src/lib/metrics.ts` uses only constructs both support.
+* Ingestion (`lib/ingest.ts`) is a pure function from a batch to rows, the same contract a Kafka consumer would have.
+* Nightly jobs (`lib/jobs.ts`) are idempotent and can move to a scheduler unchanged.
+
+What would change for production: Kafka between the API and the projections, ClickHouse materialized views instead of upserts, a GeoIP edge for
+region, object storage and a CDN for creatives, SSO instead of static tokens.
+
+## Spec additions (all optional fields, so schema_version stays 1)
+
+* `ad_play_id` on exposure, interaction and engagement events, so a TV exposure joins to exactly one ad play.
+* `met_audibility` on `audio_exposure_ended`, mirroring `met_viewability`.
+* `plugin_ms_avg` on `session_heartbeat`, for the plugin performance budget on the Data quality page.
+* `end_reason: play_changed`: a TV visual exposure is split at ad play boundaries so each creative is measured separately.
+* `force_creative_id` on an ad-request slot, honoured for dev and staging builds only (QA command `ads.ForceCreative`).
+
+## API deviations
+
+* Campaign actions are `POST /v1/campaigns/{id}/pause` and `/resume` (the doc has `{id}:pause`); same for creative approve/reject.
+  `POST /v1/placements:import`, `/v1/reports:query` and `/v1/reports:export` keep the colon form.
+* Exports are generated in memory and served from `GET /v1/exports/{id}` (production: signed object-storage URL).
+
+## Assumptions (open questions from the docs)
+
+* Ad interactions never leave the game: no browser opens, so `ad_click` exists in the schema but the plugin never sends it.
+* ~~Blind Sight does not limit the player's vision.~~ Corrected 2026-11-24: the Hunter is nearly blind (`SightRadius` 250 cm in the game code).
+  The plugin now takes a `VisibilityModifier`; the game's `UBSAdsGameHooks` gives full credit inside the sight radius, fading to none 150 cm beyond it.
+  Hiders see normally. Hearing is not limited, so audibility is unchanged for the Hunter.
+* Events are queued only after the game reports consent, and nothing is queued without analytics consent.
+  Without ad-tracking consent events carry no player ID (counted for impressions, not for reach or frequency).
+* Advertiser views show final data only, with a 50-unique-player minimum per row.
+
+## Findings from the ad test room (2026-11-24)
+
+* **Small props rarely pass the viewability rule.** A wine bottle label (8 x 11 cm) seen from 1.5 m covers about 0.1% of the screen,
+  below the 0.5% exposure gate and the 1.5% viewable rule, which were set with billboards and TVs in mind. It becomes viewable only when picked up.
+  Recommendation: per surface type thresholds (props: for example 0.1% gate, 0.3% viewable), decided with advertisers before selling props on viewable CPM.
+* **Alcohol.** Amryn is a wine brand (category IAB8-18). Blind Sight is rated M; alcohol placements need age gating or rating review per market.
+  The other seeded placements block alcohol; the Amryn bottle is baked in, so the block does not apply to it.
+* **YouTube creatives** are played by YouTube's embedded player, not downloaded (the plugin never touches the files). The ad server returns a
+  `video/youtube` rendition with the channel's uploads playlist; the game's player reports each video as an ad play.
+  Programmatic here means "served by our ad server on a non-guaranteed line item"; there is no SSP connection yet.
+
+## Known gaps
+
+* The Unreal plugin has not been compiled or run. See `unreal/Plugins/InGameAds/README.md`.
+* Creative upload and transcoding are not built: seeded creatives point to placeholder renditions, so the local CDN path returns 404 and the plugin would fall back to house content.
+* No login screen: the dashboard's "View as" switch uses the dev tokens.
+* Programmatic demand (third-party SSPs) is not connected; the decision engine serves direct-sold and house line items.

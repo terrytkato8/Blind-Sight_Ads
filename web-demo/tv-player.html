@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>In-game TV player</title>
+<style>html, body, #p { margin: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }</style>
+</head>
+<body>
+<div id="p"></div>
+<script>
+// Full-screen YouTube player for in-game TVs (Unreal web browser widget).
+// Query: ?list=<playlist id> or ?v=<video id>&vol=0..100
+// Reports to the game through the bound object window.ue.adtv (UBSAdTVBridge in the Blind Sight project):
+//   onready(loadMs) · onplayerstate(state, videoId, durationSeconds, title) · onerror(code)
+// The game calls setVol(0..1), nextVideo() and stop().
+const q = new URLSearchParams(location.search);
+const t0 = performance.now();
+const bridge = () => (window.ue && window.ue.adtv) || null;
+let player = null;
+window.setVol = (v) => player && player.setVolume(Math.round(Math.max(0, Math.min(1, v)) * 100));
+window.nextVideo = () => player && player.nextVideo();
+window.stop = () => player && player.stopVideo();
+window.onYouTubeIframeAPIReady = () => {
+  const vars = { autoplay: 1, controls: 0, rel: 0, playsinline: 1, modestbranding: 1, iv_load_policy: 3, disablekb: 1 };
+  if (q.get('list')) Object.assign(vars, { listType: 'playlist', list: q.get('list') });
+  player = new YT.Player('p', {
+    width: '100%', height: '100%', videoId: q.get('v') || undefined, playerVars: vars,
+    events: {
+      onReady: (e) => { e.target.setVolume(Number(q.get('vol') ?? 70)); e.target.playVideo(); bridge()?.onready(Math.round(performance.now() - t0)); },
+      onStateChange: (e) => {
+        const d = e.target.getVideoData() || {};
+        bridge()?.onplayerstate(e.data, d.video_id || '', e.target.getDuration() || 0, d.title || '');
+      },
+      onError: (e) => bridge()?.onerror(e.data),
+    },
+  });
+};
+const s = document.createElement('script');
+s.src = 'https://www.youtube.com/iframe_api';
+s.onerror = () => bridge()?.onerror(-1);
+document.head.appendChild(s);
+</script>
+</body>
+</html>

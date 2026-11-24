@@ -1,0 +1,28 @@
+{
+  "name": "ingame-ads-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Event ingestion, storage and metric aggregation for in-game ads (Blind Sight first).",
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "tsx src/server.ts",
+    "seed": "tsx scripts/seed.ts",
+    "simulate": "tsx scripts/simulate-client.ts",
+    "finalize": "tsx scripts/finalize.ts",
+    "test": "node --import tsx --test --test-reporter=spec test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fastify/cors": "^10.0.0",
+    "@fastify/static": "^8.0.0",
+    "ajv": "^8.17.1",
+    "fastify": "^5.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}
