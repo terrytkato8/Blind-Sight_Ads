@@ -44,13 +44,13 @@ export const PLACEMENTS = [
 export const TEST_PLACEMENTS = [
   { placement_id: 'bs_adtest_wine_bottle_01', level_id: 'L_AdTest', name: 'Amryn wine bottle on the table', ad_format: 'placement', surface_type: 'prop',
     size: [0.085, 0.1], swappable: 0, blocked: [] as string[], allowed: [] as string[] },
-  // Only lifestyle/community advertisers (the AAGC deal) may serve on this TV.
+  // Only video game advertisers (the Kato.8 Studios campaign) may serve on this TV.
   { placement_id: 'bs_adtest_tv_01', level_id: 'L_AdTest', name: 'Lounge TV', ad_format: 'tv', surface_type: 'screen',
-    size: [1.2, 0.68], swappable: 1, blocked: [] as string[], allowed: ['IAB18'] },
+    size: [1.2, 0.68], swappable: 1, blocked: [] as string[], allowed: ['IAB9-30'] },
 ];
 
-/** YouTube uploads playlist of the Asian American Girl Club channel (channel UCIx3nx3lB-BU8pVaX36s0wA). */
-export const AAGC_UPLOADS_PLAYLIST = 'UUIx3nx3lB-BU8pVaX36s0wA';
+/** YouTube uploads playlist of the Kato.8 Studios channel @Kato.8Studios (channel UCQYpZ5N4ZIEY_NfczLCI3KQ). */
+export const KATO8_UPLOADS_PLAYLIST = 'UUQYpZ5N4ZIEY_NfczLCI3KQ';
 
 export const DRAFT_PLACEMENTS = [
   { placement_id: 'bs_l05_warehouse_tv_01', level_id: 'L05_Warehouse', name: 'Security monitor', ad_format: 'tv', surface_type: 'screen', size: [0.5, 0.4], swappable: 1 },
@@ -67,10 +67,10 @@ export const ADVERTISERS = [
   { advertiser_id: did('adv_vantage'), name: 'Vantage Motors', category: 'IAB2' /* automotive */ },
   { advertiser_id: did('adv_house'), name: 'Blind Sight (house)', category: 'house' },
   { advertiser_id: did('adv_amryn'), name: 'Amryn', category: 'IAB8-18' /* wine; alcohol rules apply */ },
-  { advertiser_id: did('adv_aagc'), name: 'Asian American Girl Club', category: 'IAB18' /* style & fashion */ },
+  { advertiser_id: did('adv_kato8'), name: 'Kato.8 Studios', category: 'IAB9-30' /* video & computer games */ },
 ];
 const A = Object.fromEntries(ADVERTISERS.map((a) => [a.name.split(' ')[0].toLowerCase(), a.advertiser_id]));
-A.aagc = did('adv_aagc');
+A.kato8 = did('adv_kato8');
 
 export interface SeedBuild { build_id: string; version: string; environment: 'dev' | 'staging' | 'prod'; build_key: string; signing_secret: string; allowlisted: number }
 export const BUILDS: SeedBuild[] = [
@@ -128,11 +128,11 @@ const CAMPAIGNS: CampaignSeed[] = [
   { key: 'amryn', advertiser: 'amryn', name: 'Amryn tabletop placement', billing_unit: 'flat', rate: 1500, budget: 1500,
     line_items: [{ key: 'amryn_bottle', name: 'Wine bottle in the ad test room', priority: 'sponsorship', ad_format: 'placement', goal: null, freq_cap: null,
       targeting: { placements: ['bs_adtest_wine_bottle_01'] }, creatives: [{ name: 'Amryn bottle with watercolor label', type: '3d' }] }] },
-  { key: 'aagc', advertiser: 'aagc', name: 'AAGC channel videos', billing_unit: 'cpm_viewable', rate: 15, budget: 500,
-    line_items: [{ key: 'aagc_tv', name: 'YouTube uploads on the lounge TV', priority: 'programmatic', ad_format: 'tv', goal: null, freq_cap: null,
+  { key: 'kato8', advertiser: 'kato8', name: 'Kato.8 Studios channel videos', billing_unit: 'cpm_viewable', rate: 15, budget: 500,
+    line_items: [{ key: 'kato8_tv', name: 'YouTube uploads on the lounge TV', priority: 'programmatic', ad_format: 'tv', goal: null, freq_cap: null,
       targeting: { placements: ['bs_adtest_tv_01'] },
-      creatives: [{ name: 'AAGC YouTube uploads', type: 'video', rendition: { mime: 'video/youtube', youtube_playlist_id: AAGC_UPLOADS_PLAYLIST,
-        url: `https://www.youtube.com/embed/videoseries?list=${AAGC_UPLOADS_PLAYLIST}` } }] }] },
+      creatives: [{ name: 'Kato.8 Studios YouTube uploads', type: 'video', rendition: { mime: 'video/youtube', youtube_playlist_id: KATO8_UPLOADS_PLAYLIST,
+        url: `https://www.youtube.com/embed/videoseries?list=${KATO8_UPLOADS_PLAYLIST}` } }] }] },
   { key: 'house', advertiser: 'blind', name: 'House promos', billing_unit: 'flat', rate: 0, budget: 0,
     line_items: [
       { key: 'house_tv', name: 'In-world news channel', priority: 'house', ad_format: 'tv', goal: null, freq_cap: null, targeting: {},

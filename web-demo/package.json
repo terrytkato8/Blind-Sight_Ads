@@ -1,7 +1,7 @@
 {
   "name": "ingame-ads-web-demo",
   "private": true,
-  "description": "Browser test scene for the In-Game Ads SDK: Amryn wine bottle and AAGC YouTube TV. Served by the backend at /demo/.",
+  "description": "Browser test scene for the In-Game Ads SDK: Amryn wine bottle and Kato.8 Studios YouTube TV. Served by the backend at /demo/.",
   "scripts": {
     "vendor": "node -e \"const fs=require('fs');fs.mkdirSync('vendor/addons',{recursive:true});fs.copyFileSync('node_modules/three/build/three.module.js','vendor/three.module.js');fs.copyFileSync('node_modules/three/examples/jsm/renderers/CSS3DRenderer.js','vendor/addons/CSS3DRenderer.js');fs.copyFileSync('node_modules/three/examples/jsm/environments/RoomEnvironment.js','vendor/addons/RoomEnvironment.js');fs.copyFileSync('node_modules/three/examples/jsm/exporters/GLTFExporter.js','vendor/addons/GLTFExporter.js')\"",
     "postinstall": "npm run vendor"

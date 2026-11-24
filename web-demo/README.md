@@ -3,7 +3,7 @@
 A small 3D room that exercises the whole pipeline with two real test ads:
 
 * **Amryn wine bottle** on a side table: a baked-in product placement (`bs_adtest_wine_bottle_01`). Press **E** to pick it up and look at the label.
-* **Lounge TV** (`bs_adtest_tv_01`): a programmatic slot that the ad server fills with the Asian American Girl Club YouTube uploads.
+* **Lounge TV** (`bs_adtest_tv_01`): a programmatic slot that the ad server fills with the Kato.8 Studios YouTube uploads.
   The video plays only while the TV is on (**E**). **N** skips to the next video, **[ ]** change volume.
 
 `ingame-ads-web.js` is a port of the Unreal plugin's measurement (same events, thresholds, exposure rules and request signing),
@@ -18,3 +18,10 @@ Run the backend (`cd backend && npm start`), then open http://127.0.0.1:8787/dem
 * `tools/export-bottle.html` writes the bottle as glTF (`assets/amryn/Amryn_WineBottle.glb`) for Unreal.
 
 The page holds the staging test build's signing secret. That is fine for a local test build; a shipped web game must sign on its own server.
+
+## Preview mode (no backend)
+
+Open `index.html?preview` from any static server, or set `window.ADS_PREVIEW = true`, and `preview-server.js` answers the game API
+inside the page (same ads as the seed, events kept in memory). Hosts that block YouTube embeds can also set `window.ADS_TV_STANDIN = true`
+to draw a Kato.8 Studios stand-in on the TV instead of the real player; the published HTML preview uses both.
+Test a static copy with `ADS_DEMO_URL="http://127.0.0.1:8790/index.html?preview" node test/demo-test.cjs out`.

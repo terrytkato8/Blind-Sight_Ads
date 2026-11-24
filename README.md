@@ -7,7 +7,7 @@ First integration: **Blind Sight** (Unreal Engine), with product placements and 
 unreal/Plugins/InGameAds   Unreal plugin: measurement, ad playback, signed event upload   (not compiled yet)
 backend/                   Event ingestion API, storage, metric aggregation, ad decisions, management and reporting APIs
 dashboard/                 Reporting dashboard (React) for the studio and for advertisers
-web-demo/                  Browser ad test room (Amryn wine bottle, AAGC YouTube TV) using a JS port of the plugin
+web-demo/                  Browser ad test room (Amryn wine bottle, Kato.8 Studios YouTube TV) using a JS port of the plugin
 assets/amryn/              Amryn label generator, label texture and the bottle model (.glb) for Unreal
 docs/NOTES.md              Decisions, deviations from the product docs, and assumptions
 ```

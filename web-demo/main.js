@@ -1,10 +1,14 @@
-// Blind Sight ad test room: an Amryn wine bottle and a TV playing the Asian American Girl Club
+// Blind Sight ad test room: an Amryn wine bottle and a TV playing the Kato.8 Studios
 // YouTube uploads, measured by the In-Game Ads SDK and reported to the local backend.
 import * as THREE from 'three';
 import { CSS3DRenderer, CSS3DObject } from 'three/addons/CSS3DRenderer.js';
 import { RoomEnvironment } from 'three/addons/RoomEnvironment.js';
 import { AdsClient } from './ingame-ads-web.js';
 import { buildAmrynBottle } from './amryn-bottle.js';
+import { installPreviewServer, installStandInTvPlayer } from './preview-server.js';
+
+// Preview mode (static page, no backend): ?preview or window.ADS_PREVIEW = true.
+const PREVIEW = window.ADS_PREVIEW === true || new URLSearchParams(location.search).has('preview');
 
 // Staging test build registered in the backend seed (backend/src/sim/catalog.ts).
 const ADS = {
@@ -112,6 +116,8 @@ function loadYouTubeApi(timeoutMs = 8000) {
   if (ytReady) return ytReady;
   ytReady = new Promise((resolve, reject) => {
     if (window.YT?.Player) return resolve(window.YT);
+    // Hosts that block YouTube embeds (the published HTML preview) get a drawn stand-in player.
+    if (window.ADS_TV_STANDIN === true) return resolve(installStandInTvPlayer());
     const t = setTimeout(() => reject(new Error('youtube_unavailable')), timeoutMs);
     window.onYouTubeIframeAPIReady = () => { clearTimeout(t); resolve(window.YT); };
     const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api';
@@ -194,9 +200,14 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyF') ads.flush(true);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
-renderer.domElement.addEventListener('click', () => { if (!menuOpen) renderer.domElement.requestPointerLock?.(); });
+// Pointer lock where the host allows it; otherwise drag with the mouse to look around.
+function lockLook() { try { renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); } catch { /* not allowed here */ } }
+let dragging = false;
+renderer.domElement.addEventListener('click', () => { if (!menuOpen) lockLook(); });
+renderer.domElement.addEventListener('pointerdown', () => { dragging = true; });
+addEventListener('pointerup', () => { dragging = false; });
 addEventListener('mousemove', (e) => {
-  if (document.pointerLockElement !== renderer.domElement) return;
+  if (menuOpen || (document.pointerLockElement !== renderer.domElement && !dragging)) return;
   yaw -= e.movementX * 0.0022; pitch = THREE.MathUtils.clamp(pitch - e.movementY * 0.0022, -1.4, 1.4);
 });
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && !menuOpen && !window.__demo?.automation) openMenu(true); });
@@ -208,10 +219,11 @@ function openMenu(paused) {
 }
 document.getElementById('go').addEventListener('click', async () => {
   const first = !ads.consent;
-  if (first) await ads.setConsent(document.getElementById('cAnalytics').checked, document.getElementById('cTracking').checked, 'web_tester_' + (localStorage.getItem('ads.tester') ?? saveTester()));
+  if (first) await ads.setConsent(document.getElementById('cAnalytics').checked, document.getElementById('cTracking').checked, 'web_tester_' + (readTester() ?? saveTester()));
   menuOpen = false; ads.sceneObscured = false; startEl.style.display = 'none';
-  renderer.domElement.requestPointerLock?.();
+  lockLook();
 });
+function readTester() { try { return localStorage.getItem('ads.tester'); } catch { return null; } }
 function saveTester() { const id = Math.random().toString(36).slice(2, 10); try { localStorage.setItem('ads.tester', id); } catch {} return id; }
 
 function setVision(on) {
@@ -301,7 +313,12 @@ function frame() {
 scene.add(camera);
 
 // ───────────────────────────── start ─────────────────────────────
+let preview = null;
 (async () => {
+  if (PREVIEW) {
+    preview = installPreviewServer(ads, { campaignId: await did('cmp_kato8'), lineItemId: await did('li_kato8_tv'), creativeId: await did('cr_kato8_tvKato.8 Studios YouTube uploads') });
+    document.body.classList.add('preview');
+  }
   await ads.start().catch((e) => console.warn('[ads] offline', e));
   bottleAd = ads.registerPlacement({
     placementId: 'bs_adtest_wine_bottle_01', title: 'Amryn wine bottle', format: 'placement', surfaceType: 'prop',
@@ -309,7 +326,7 @@ scene.add(camera);
     staticCreativeId: await creativeId('amryn_bottle', AMRYN.creative), staticCampaignId: await campaignId('amryn'),
   });
   tvAd = ads.registerPlacement({
-    placementId: 'bs_adtest_tv_01', title: 'Lounge TV (AAGC on YouTube)', format: 'tv', surfaceType: 'screen', swappable: true,
+    placementId: 'bs_adtest_tv_01', title: 'Lounge TV (Kato.8 Studios on YouTube)', format: 'tv', surfaceType: 'screen', swappable: true,
     object3D: tv, anchor: tvAnchor, sizeM: [SCREEN_W, SCREEN_H], audioRadiusM: 9,
     getVolume: () => (ytPlayer?.isMuted?.() ? 0 : (ytPlayer?.getVolume?.() ?? tvVolume) / 100),
   });
@@ -330,7 +347,7 @@ const campaignId = (k) => did('cmp_' + k);
 
 // Hooks for automated tests (scripts/demo-test.cjs).
 window.__demo = {
-  ads, camera, bottle, tv, get tvAd() { return tvAd; }, get bottleAd() { return bottleAd; },
+  ads, camera, bottle, tv, get preview() { return preview; }, get tvAd() { return tvAd; }, get bottleAd() { return bottleAd; },
   look(pos, target) { camera.position.set(...pos); const d = new THREE.Vector3(...target).sub(camera.position).normalize(); yaw = Math.atan2(-d.x, -d.z); pitch = Math.asin(d.y); },
   enter: () => document.getElementById('go').click(), interact, pickUp, putDown, tvPower, nextVideo, setVision,
   automation: false,

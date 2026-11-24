@@ -7,6 +7,7 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 
 const BASE = process.env.ADS_BASE ?? 'http://127.0.0.1:8787';
+const DEMO_URL = process.env.ADS_DEMO_URL ?? `${BASE}/demo/`; // e.g. a static copy with ?preview
 const out = process.argv[2] ?? 'demo-shots';
 fs.mkdirSync(out, { recursive: true });
 
@@ -14,14 +15,14 @@ fs.mkdirSync(out, { recursive: true });
 const YT_STUB = `
 window.YT = { PlayerState: { ENDED: 0, PLAYING: 1, PAUSED: 2 }, Player: class {
   constructor(el, opts) {
-    this.opts = opts; this.i = 0; this.vol = 100; this.vids = [['aagcTest001', 'AAGC test video one', 42], ['aagcTest002', 'AAGC test video two', 31]];
+    this.opts = opts; this.i = 0; this.vol = 100; this.vids = [['kato8Test001', 'Kato.8 test video one', 42], ['kato8Test002', 'Kato.8 test video two', 31]];
     const c = document.createElement('canvas'); c.width = 1280; c.height = 720; c.style.cssText = 'width:1280px;height:720px';
     el.replaceWith(c); this.c = c; this.draw();
     setTimeout(() => { opts.events.onReady({ target: this }); }, 50);
   }
   draw() { const g = this.c.getContext('2d'); const grd = g.createLinearGradient(0,0,1280,720); grd.addColorStop(0, ['#f4b6c2','#b8d8f8'][this.i%2]); grd.addColorStop(1, '#2b2340');
     g.fillStyle = grd; g.fillRect(0,0,1280,720); g.fillStyle = '#fff'; g.font = '700 64px system-ui'; g.textAlign = 'center';
-    g.fillText('ASIAN AMERICAN GIRL CLUB', 640, 330); g.font = '36px system-ui'; g.fillText('Test stand-in for YouTube video ' + (this.i + 1), 640, 400); }
+    g.fillText('KATO.8 STUDIOS', 640, 330); g.font = '36px system-ui'; g.fillText('Test stand-in for YouTube video ' + (this.i + 1), 640, 400); }
   playVideo() { setTimeout(() => this.opts.events.onStateChange({ target: this, data: 1 }), 30); }
   nextVideo() { this.i = (this.i + 1) % this.vids.length; this.draw(); this.playVideo(); }
   stopVideo() {} destroy() { this.c.remove(); }
@@ -42,7 +43,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.route('https://www.youtube.com/iframe_api', (r) => r.fulfill({ contentType: 'text/javascript', body: YT_STUB }));
   await page.addInitScript(() => localStorage.clear());
 
-  await page.goto(`${BASE}/demo/`);
+  await page.goto(DEMO_URL);
   await page.waitForFunction(() => window.__demo?.tvAd);
   await page.screenshot({ path: `${out}/0-consent.png` });
   await page.evaluate(() => { window.__demo.automation = true; window.__demo.enter(); });

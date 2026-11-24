@@ -32,6 +32,9 @@
   #start h1 { font-size: 18px; margin: 0 0 6px; }
   #start label { display: block; margin: 6px 0; color: var(--muted); }
   #start button { margin-top: 12px; background: var(--accent); color: #0b0b0b; border: 0; border-radius: 8px; padding: 9px 16px; font-weight: 600; cursor: pointer; }
+  .preview-only { display: none; } body.preview .preview-only { display: block; } body.preview .live-only { display: none; }
+  .preview-inline { display: none; } body.preview .preview-inline { display: inline; } body.preview .live-inline { display: none; }
+  @media (max-width: 600px) { #panel { left: 16px; right: 16px; width: auto; max-height: 45vh; overflow: auto; } #log { display: none; } #help { right: 16px; max-width: none; } }
   #vision { position: fixed; inset: 0; z-index: 2; pointer-events: none; display: none;
     background: radial-gradient(circle at 50% 50%, transparent 0 18%, rgba(0,0,0,.55) 34%, rgba(0,0,0,.94) 55%); }
 </style>
@@ -43,7 +46,7 @@
 <div id="crosshair" class="hud"></div>
 <div id="prompt" class="hud"></div>
 <div id="help" class="hud">
-  <b>Move</b> WASD · <b>Look</b> mouse (click to capture) · <b>E</b> pick up bottle / TV power ·
+  <b>Move</b> WASD · <b>Look</b> mouse (click to capture, or drag) · <b>E</b> pick up bottle / TV power ·
   <b>N</b> next video · <b>[ ]</b> TV volume · <b>V</b> Hunter vision · <b>Esc</b> pause menu (scene obscured) · <b>F</b> upload now
 </div>
 <div id="panel" class="hud">
@@ -52,14 +55,16 @@
   <div class="pl">
     <div class="stats" id="stats"></div>
     <div id="log"></div>
-    <div style="margin-top:8px"><a href="/" target="_blank" rel="noopener">Open the dashboard</a> <span class="muted">· level filter: Ad test room</span></div>
+    <div style="margin-top:8px" class="live-only"><a href="/" target="_blank" rel="noopener">Open the dashboard</a> <span class="muted">· level filter: Ad test room</span></div>
+    <div style="margin-top:8px" class="muted preview-only">Preview mode: events are measured and accepted in this page only.</div>
   </div>
 </div>
 <div id="start">
   <div class="card">
     <h1>Blind Sight: ad test room</h1>
-    <p class="muted">An Amryn wine bottle on the table and a TV that plays Asian American Girl Club videos when you switch it on.
-      Everything you see, hear and touch is measured by the ad SDK and sent to the local backend.</p>
+    <p class="muted">An Amryn wine bottle on the table and a TV that plays Kato.8 Studios videos when you switch it on.
+      Everything you see, hear and touch is measured by the ad SDK and <span class="live-inline">sent to the local backend</span><span class="preview-inline">shown in the panel (preview mode: nothing leaves this page)</span>.</p>
+    <p class="muted preview-only">This preview runs entirely in your browser. YouTube can't be embedded here, so the TV shows a Kato.8 Studios stand-in; run the test room locally to see the real channel videos.</p>
     <label><input type="checkbox" id="cAnalytics" checked> Allow analytics</label>
     <label><input type="checkbox" id="cTracking" checked> Allow ad tracking (reach and frequency)</label>
     <button id="go">Enter the room</button>
