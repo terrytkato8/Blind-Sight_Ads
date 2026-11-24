@@ -55,7 +55,7 @@ region, object storage and a CDN for creatives, SSO instead of static tokens.
 ## Known gaps
 
 * The Unreal plugin has not been compiled or run. See `unreal/Plugins/InGameAds/README.md`.
-* Creative upload and transcoding are not built: seeded creatives point to placeholder renditions, so the local CDN path returns 404 and the plugin would fall back to house content.
+* Upload is built (Assets page) but transcoding is not. The fictional advertisers' seeded creatives still point to placeholder renditions that 404 on the local CDN; the Kato.8 and Amryn files are real.
 * No login screen: the dashboard's "View as" switch uses the dev tokens.
 * Programmatic demand (third-party SSPs) is not connected; the decision engine serves direct-sold and house line items.
 
