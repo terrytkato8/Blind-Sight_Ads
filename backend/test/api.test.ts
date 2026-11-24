@@ -79,16 +79,15 @@ test('game API: ads.ForceCreative is honoured for dev builds only', async () => 
   assert.deepEqual(wrong.json().slots[0].ads, []);
 });
 
-test('game API: the ad test TV only serves the Kato.8 Studios YouTube playlist', async () => {
+test('game API: the ad test TV only serves the Kato.8 Studios SLICE video', async () => {
   const db = freshDb();
   const app = await buildApp(db);
   const res = await signed(app, 'POST', '/v1/ad-requests', { session_id: 's1', level_id: 'L_AdTest', slots: [{ placement_id: 'bs_adtest_tv_01', ad_format: 'tv', count: 3 }] });
   const ads = res.json().slots[0].ads;
   assert.ok(ads.length >= 1);
   for (const a of ads) {
-    assert.equal(a.rendition.mime, 'video/youtube');
-    assert.equal(a.rendition.youtube_playlist_id, 'UUQYpZ5N4ZIEY_NfczLCI3KQ');
-    assert.match(a.rendition.url, /^https:\/\/www\.youtube\.com\/embed\/videoseries\?list=/);
+    assert.equal(a.rendition.mime, 'video/mp4');
+    assert.equal(a.rendition.url, '/demo/media/kato8_slice.mp4');
   }
 });
 

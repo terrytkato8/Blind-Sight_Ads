@@ -781,6 +781,13 @@ void UAdsSubsystem::RequestAdsForPendingSlots()
 							Ad.DurationMs = int32(GetNum(*Rend, TEXT("duration_ms"), 0));
 							Ad.Bytes = GetInt64(*Rend, TEXT("bytes"));
 							(*Rend)->TryGetStringField(TEXT("youtube_playlist_id"), Ad.ExternalId);
+							// Hosted video without a hash: the game's player streams it from the URL (relative URLs are on the ads backend).
+							if (Ad.IsExternal() && !Ad.IsYouTube())
+							{
+								FString Base = GetDefault<UAdsSettings>()->ApiBaseUrl;
+								Base.RemoveFromEnd(TEXT("/"));
+								Ad.ExternalId = Ad.Url.StartsWith(TEXT("http")) ? Ad.Url : Base / Ad.Url;
+							}
 						}
 						// Downloaded creatives must carry a hash to verify; external ones are played by the game's player.
 						if (Ad.IsExternal() ? !Ad.ExternalId.IsEmpty() : (!Ad.Url.IsEmpty() && !Ad.Sha256.IsEmpty())) Ads.Add(Ad);

@@ -140,8 +140,13 @@ struct FAdsServedAd
 	bool IsVideo() const { return Mime.StartsWith(TEXT("video/")); }
 	bool IsAudio() const { return Mime.StartsWith(TEXT("audio/")); }
 	bool IsImage() const { return Mime.StartsWith(TEXT("image/")); }
-	/** Played by the game's own player (e.g. a web browser widget), not downloaded or verified by the plugin. */
-	bool IsExternal() const { return Mime == TEXT("video/youtube"); }
+	/** A YouTube playlist or video, played by YouTube's embedded player. ExternalId is the playlist id. */
+	bool IsYouTube() const { return Mime == TEXT("video/youtube"); }
+	/**
+	 * Played by the game's own player (e.g. a web browser widget), not downloaded or verified by the plugin:
+	 * YouTube, or a hosted video served by URL without a sha256 (ExternalId is then the absolute URL).
+	 */
+	bool IsExternal() const { return IsYouTube() || (IsVideo() && Sha256.IsEmpty() && !Url.IsEmpty()); }
 };
 
 /** Milliseconds since the Unix epoch, UTC. */

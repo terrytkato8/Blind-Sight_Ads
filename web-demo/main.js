@@ -1,11 +1,12 @@
 // Blind Sight ad test room: an Amryn wine bottle and a TV playing the Kato.8 Studios
-// YouTube uploads, measured by the In-Game Ads SDK and reported to the local backend.
+// "SLICE" video (Kato.8 Studios ad), measured by the In-Game Ads SDK and reported to the local backend.
 import * as THREE from 'three';
 import { CSS3DRenderer, CSS3DObject } from 'three/addons/CSS3DRenderer.js';
 import { RoomEnvironment } from 'three/addons/RoomEnvironment.js';
 import { AdsClient } from './ingame-ads-web.js';
 import { buildAmrynBottle } from './amryn-bottle.js';
 import { installPreviewServer, installStandInTvPlayer } from './preview-server.js';
+import { createTvVideo } from './tv-video.js';
 
 // Preview mode (static page, no backend): ?preview or window.ADS_PREVIEW = true.
 const PREVIEW = window.ADS_PREVIEW === true || new URLSearchParams(location.search).has('preview');
@@ -82,6 +83,7 @@ tv.add(add(new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.76, 0.05), mat(0x111214,
 const screenOff = new THREE.MeshStandardMaterial({ color: 0x050607, roughness: 0.18, metalness: 0.2 });
 const screenHole = new THREE.MeshBasicMaterial({ color: 0x000000, opacity: 0, transparent: false, blending: THREE.NoBlending, side: THREE.DoubleSide });
 const screenMsg = new THREE.MeshBasicMaterial({ color: 0xffffff });
+const screenBlack = new THREE.MeshBasicMaterial({ color: 0x000000, fog: false });
 const screen = new THREE.Mesh(new THREE.PlaneGeometry(SCREEN_W, SCREEN_H), screenOff);
 screen.position.z = 0.0255; tv.add(screen);
 const led = new THREE.Mesh(new THREE.CircleGeometry(0.006, 12), new THREE.MeshBasicMaterial({ color: 0xff3b30 })); led.position.set(0.6, -0.36, 0.026); tv.add(led);
@@ -110,7 +112,7 @@ function messageTexture(lines) {
 
 // ───────────────────────────── ads ─────────────────────────────
 const ads = new AdsClient(ADS);
-let tvAd = null, bottleAd = null, playlistId = null, ytPlayer = null, ytReady = null, currentVideo = null, tvVolume = 70;
+let tvAd = null, bottleAd = null, playlistId = null, videoUrl = null, tvVideo = null, ytPlayer = null, ytReady = null, currentVideo = null, tvVolume = 70;
 
 function loadYouTubeApi(timeoutMs = 8000) {
   if (ytReady) return ytReady;
@@ -133,9 +135,25 @@ async function tvPower(on) {
   led.material.color.set(on ? 0x34c759 : 0xff3b30);
   if (!on) {
     currentVideo = null;
+    if (tvVideo) { tvVideo.destroy(); tvVideo = null; }
     if (ytPlayer) { try { ytPlayer.stopVideo(); ytPlayer.destroy(); } catch { /* already gone */ } ytPlayer = null; }
     ytDiv.replaceChildren(ytInner);
     ytObj.visible = false; screen.material = screenOff;
+    return;
+  }
+  if (videoUrl) { // hosted video creative (the Kato.8 Studios SLICE clip)
+    const t0 = performance.now();
+    screen.material = screenBlack;
+    tvVideo = createTvVideo({
+      url: videoUrl, parent: tv, screenW: SCREEN_W, screenH: SCREEN_H, z: screen.position.z + 0.001, volume: tvVolume / 100,
+      onLoaded: (ms) => tvAd.emit('creative_loaded', Date.now(), { load_ms: ms, creative_type: 'video' }),
+      onPlay: (dur) => { currentVideo = 'kato8_slice'; tvAd.startPlay({ creativeDurationMs: dur * 1000, extra: { video_id: 'kato8_slice', video_title: 'Kato.8 Studios SLICE (8.13.26)' } }); },
+      onEnded: () => { tvAd.endPlay('completed'); currentVideo = null; },
+      onError: (code) => {
+        tvAd.endPlay('error'); tvAd.emit('creative_load_failed', Date.now(), { error_code: code, load_ms: Math.round(performance.now() - t0) });
+        if (code !== 'video_autoplay_blocked') { tvVideo?.destroy(); tvVideo = null; screenMsg.map = messageTexture(['Video unavailable', code]); screen.material = screenMsg; }
+      },
+    });
     return;
   }
   if (!playlistId) { screenMsg.map = messageTexture(['Channel 9', 'House content (no ad served)']); screen.material = screenMsg; return; }
@@ -171,6 +189,7 @@ async function tvPower(on) {
 }
 
 function nextVideo() {
+  if (tvVideo && tvAd?.powered) { ads.recordInteraction(tvAd, 'change_channel'); tvAd.endPlay('channel_changed'); currentVideo = null; tvVideo.restart(); return; }
   if (!ytPlayer || !tvAd?.play) return;
   ads.recordInteraction(tvAd, 'change_channel');
   tvAd.endPlay('channel_changed'); currentVideo = null;
@@ -179,7 +198,7 @@ function nextVideo() {
 
 function setVolume(delta) {
   tvVolume = THREE.MathUtils.clamp(tvVolume + delta, 0, 100);
-  ytPlayer?.setVolume(tvVolume);
+  ytPlayer?.setVolume(tvVolume); tvVideo?.setVolume(tvVolume / 100);
   if (tvAd) ads.recordInteraction(tvAd, 'volume_change');
 }
 
@@ -316,7 +335,7 @@ scene.add(camera);
 let preview = null;
 (async () => {
   if (PREVIEW) {
-    preview = installPreviewServer(ads, { campaignId: await did('cmp_kato8'), lineItemId: await did('li_kato8_tv'), creativeId: await did('cr_kato8_tvKato.8 Studios YouTube uploads') });
+    preview = installPreviewServer(ads, { campaignId: await did('cmp_kato8'), lineItemId: await did('li_kato8_tv'), creativeId: await did('cr_kato8_tvKato.8 Studios SLICE video (8.13.26)') });
     document.body.classList.add('preview');
   }
   await ads.start().catch((e) => console.warn('[ads] offline', e));
@@ -326,14 +345,15 @@ let preview = null;
     staticCreativeId: await creativeId('amryn_bottle', AMRYN.creative), staticCampaignId: await campaignId('amryn'),
   });
   tvAd = ads.registerPlacement({
-    placementId: 'bs_adtest_tv_01', title: 'Lounge TV (Kato.8 Studios on YouTube)', format: 'tv', surfaceType: 'screen', swappable: true,
+    placementId: 'bs_adtest_tv_01', title: 'Lounge TV (Kato.8 Studios)', format: 'tv', surfaceType: 'screen', swappable: true,
     object3D: tv, anchor: tvAnchor, sizeM: [SCREEN_W, SCREEN_H], audioRadiusM: 9,
-    getVolume: () => (ytPlayer?.isMuted?.() ? 0 : (ytPlayer?.getVolume?.() ?? tvVolume) / 100),
+    getVolume: () => (tvVideo ? (tvVideo.video.muted ? 0 : tvVolume / 100) : ytPlayer?.isMuted?.() ? 0 : (ytPlayer?.getVolume?.() ?? tvVolume) / 100),
   });
   tvAd.powered = false;
   const served = await ads.requestAds([tvAd]).catch(() => ({}));
   const ad = served['bs_adtest_tv_01']?.[0];
   if (ad?.rendition?.mime === 'video/youtube') { tvAd.currentAd = ad; playlistId = ad.rendition.youtube_playlist_id; }
+  else if (ad?.rendition?.mime?.startsWith('video/') && ad.rendition.url && !ad.rendition.sha256) { tvAd.currentAd = ad; videoUrl = ad.rendition.url; }
   requestAnimationFrame(frame);
 })();
 

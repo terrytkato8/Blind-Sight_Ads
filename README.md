@@ -7,7 +7,7 @@ First integration: **Blind Sight** (Unreal Engine), with product placements and 
 unreal/Plugins/InGameAds   Unreal plugin: measurement, ad playback, signed event upload   (not compiled yet)
 backend/                   Event ingestion API, storage, metric aggregation, ad decisions, management and reporting APIs
 dashboard/                 Reporting dashboard (React) for the studio and for advertisers
-web-demo/                  Browser ad test room (Amryn wine bottle, Kato.8 Studios YouTube TV) using a JS port of the plugin
+web-demo/                  Browser ad test room and a playable Blind Sight web slice (Amryn bottle, Kato.8 SLICE video on a TV), JS port of the plugin
 assets/amryn/              Amryn label generator, label texture and the bottle model (.glb) for Unreal
 docs/NOTES.md              Decisions, deviations from the product docs, and assumptions
 ```
@@ -23,7 +23,7 @@ npm run seed       # 14 days of simulated Blind Sight traffic, ~3,600 sessions, 
 npm start          # API and dashboard on http://127.0.0.1:8787
 ```
 
-Open http://127.0.0.1:8787. The browser ad test room is at http://127.0.0.1:8787/demo/. Use **View as** in the filter bar to switch between the studio view and an advertiser's view.
+Open http://127.0.0.1:8787. The browser ad test room is at http://127.0.0.1:8787/demo/ and the playable Blind Sight slice at http://127.0.0.1:8787/demo/game.html. Use **View as** in the filter bar to switch between the studio view and an advertiser's view.
 For dashboard development with hot reload, run `npm run dev` in `dashboard/` (port 5173, proxies `/v1` to the backend).
 
 Other commands in `backend/`:

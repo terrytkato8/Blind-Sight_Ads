@@ -52,6 +52,17 @@ export const TEST_PLACEMENTS = [
 /** YouTube uploads playlist of the Kato.8 Studios channel @Kato.8Studios (channel UCQYpZ5N4ZIEY_NfczLCI3KQ). */
 export const KATO8_UPLOADS_PLAYLIST = 'UUQYpZ5N4ZIEY_NfczLCI3KQ';
 
+/**
+ * The Kato.8 Studios ad on the test TV: Terry's "8.13.26 SLICE" clip (portrait, 5:20), encoded for the web and served by
+ * this backend at /demo/media/ (web-demo/media). No sha256, so the URL is passed through as is (no CDN yet).
+ * Replaced the channel's YouTube uploads on 2026-11-24.
+ */
+export const KATO8_SLICE = {
+  name: 'Kato.8 Studios SLICE video (8.13.26)', duration_ms: 320212,
+  rendition: { mime: 'video/mp4', url: '/demo/media/kato8_slice.mp4', width: 360, height: 640, bitrate_kbps: 355, duration_ms: 320212,
+    poster_url: '/demo/media/kato8_slice_poster.jpg' },
+};
+
 export const DRAFT_PLACEMENTS = [
   { placement_id: 'bs_l05_warehouse_tv_01', level_id: 'L05_Warehouse', name: 'Security monitor', ad_format: 'tv', surface_type: 'screen', size: [0.5, 0.4], swappable: 1 },
 ];
@@ -129,10 +140,9 @@ const CAMPAIGNS: CampaignSeed[] = [
     line_items: [{ key: 'amryn_bottle', name: 'Wine bottle in the ad test room', priority: 'sponsorship', ad_format: 'placement', goal: null, freq_cap: null,
       targeting: { placements: ['bs_adtest_wine_bottle_01'] }, creatives: [{ name: 'Amryn bottle with watercolor label', type: '3d' }] }] },
   { key: 'kato8', advertiser: 'kato8', name: 'Kato.8 Studios channel videos', billing_unit: 'cpm_viewable', rate: 15, budget: 500,
-    line_items: [{ key: 'kato8_tv', name: 'YouTube uploads on the lounge TV', priority: 'programmatic', ad_format: 'tv', goal: null, freq_cap: null,
+    line_items: [{ key: 'kato8_tv', name: 'SLICE video on the lounge TV', priority: 'programmatic', ad_format: 'tv', goal: null, freq_cap: null,
       targeting: { placements: ['bs_adtest_tv_01'] },
-      creatives: [{ name: 'Kato.8 Studios YouTube uploads', type: 'video', rendition: { mime: 'video/youtube', youtube_playlist_id: KATO8_UPLOADS_PLAYLIST,
-        url: `https://www.youtube.com/embed/videoseries?list=${KATO8_UPLOADS_PLAYLIST}` } }] }] },
+      creatives: [{ name: KATO8_SLICE.name, type: 'video', duration_ms: KATO8_SLICE.duration_ms, rendition: KATO8_SLICE.rendition }] }] },
   { key: 'house', advertiser: 'blind', name: 'House promos', billing_unit: 'flat', rate: 0, budget: 0,
     line_items: [
       { key: 'house_tv', name: 'In-world news channel', priority: 'house', ad_format: 'tv', goal: null, freq_cap: null, targeting: {},

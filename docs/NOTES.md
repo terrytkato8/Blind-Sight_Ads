@@ -45,7 +45,10 @@ region, object storage and a CDN for creatives, SSO instead of static tokens.
   Recommendation: per surface type thresholds (props: for example 0.1% gate, 0.3% viewable), decided with advertisers before selling props on viewable CPM.
 * **Alcohol.** Amryn is a wine brand (category IAB8-18). Blind Sight is rated M; alcohol placements need age gating or rating review per market.
   The other seeded placements block alcohol; the Amryn bottle is baked in, so the block does not apply to it.
-* **YouTube creatives** (the TV runs the Kato.8 Studios uploads, which replaced the AAGC test campaign on 2026-11-24) are played by YouTube's embedded player, not downloaded (the plugin never touches the files). The ad server returns a
+* **Kato.8 TV ad** (2026-11-24): first the Kato.8 Studios YouTube uploads (replacing the AAGC test campaign), then Terry's SLICE clip as a hosted
+  `video/mp4` creative served by URL without a sha256. The plugin now treats such a rendition as external, like YouTube, and the game's TV page plays it
+  with `?src=`. Production needs a CDN rendition with a hash so the plugin can cache and verify it.
+* **YouTube creatives** are played by YouTube's embedded player, not downloaded (the plugin never touches the files). The ad server returns a
   `video/youtube` rendition with the channel's uploads playlist; the game's player reports each video as an ad play.
   Programmatic here means "served by our ad server on a non-guaranteed line item"; there is no SSP connection yet.
 

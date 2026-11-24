@@ -1,9 +1,11 @@
 // Preview mode: an in-page stand-in for the ads backend, so the test room runs as a static page
 // (no `npm start`). It answers the same game API calls the SDK makes, serves the same two ads as the
-// backend seed (Amryn bottle, Kato.8 Studios YouTube uploads) and keeps accepted events in memory.
+// backend seed (Amryn bottle, Kato.8 Studios SLICE video) and keeps accepted events in memory.
 // Enabled with ?preview or window.ADS_PREVIEW = true. Nothing leaves the browser.
 
-const KATO8_UPLOADS_PLAYLIST = 'UUQYpZ5N4ZIEY_NfczLCI3KQ'; // channel @Kato.8Studios (UCQYpZ5N4ZIEY_NfczLCI3KQ)
+// Same creative as backend/src/sim/catalog.ts KATO8_SLICE, with the URL relative to this page.
+const KATO8_SLICE_RENDITION = { mime: 'video/mp4', url: './media/kato8_slice.mp4', width: 360, height: 640, bitrate_kbps: 355, duration_ms: 320212,
+  poster_url: './media/kato8_slice_poster.jpg' };
 
 export function installPreviewServer(ads, ids) {
   const events = [];
@@ -17,8 +19,7 @@ export function installPreviewServer(ads, ids) {
         placement_id: s.placement_id, fallback: 'house',
         ads: s.placement_id !== 'bs_adtest_tv_01' ? [] : [{
           ad_request_id: crypto.randomUUID(), line_item_id: ids.lineItemId, campaign_id: ids.campaignId, creative_id: ids.creativeId,
-          rendition: { mime: 'video/youtube', youtube_playlist_id: KATO8_UPLOADS_PLAYLIST,
-            url: `https://www.youtube.com/embed/videoseries?list=${KATO8_UPLOADS_PLAYLIST}` },
+          rendition: { ...KATO8_SLICE_RENDITION },
           expires_at: Date.now() + 3600_000, tracking: { partner_impression_urls: [] },
         }],
       })) });
