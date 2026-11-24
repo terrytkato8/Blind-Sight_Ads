@@ -95,6 +95,8 @@ export const BUILDS: SeedBuild[] = [
   // traffic shows in reports (dev builds are excluded as invalid traffic).
   { build_id: 'bs-adtest-ue-staging-1', version: '0.9.0-ue', environment: 'staging', build_key: 'bk_dev_ue_adtest', signing_secret: 'dev-secret-ue-adtest-do-not-ship', allowlisted: 1 },
   { build_id: 'bs-1.1.0-win64-shipping-4410', version: '1.1.0', environment: 'prod', build_key: 'bk_dev_bs110', signing_secret: 'dev-secret-bs110-do-not-ship', allowlisted: 0 },
+  // Browser playtest (../playtest, served at /playtest/). Staging, so its traffic shows in reports.
+  { build_id: 'bs-playtest-web-staging-1', version: '0.9.0-web', environment: 'staging', build_key: 'bk_dev_web_playtest', signing_secret: 'dev-secret-web-playtest-do-not-ship', allowlisted: 1 },
 ];
 
 export const DEV_TOKENS = {

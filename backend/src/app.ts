@@ -62,11 +62,19 @@ export async function buildApp(db: DB, opts: { logger?: boolean } = {}): Promise
   const tv = join(here, '..', '..', 'tv');
   if (existsSync(tv)) await app.register(fastifyStatic, { root: tv, prefix: '/tv/', decorateReply: false });
 
+  // Browser playtest of Blind Sight with the ads (../playtest), at /playtest/. Its media come from ../assets/kato8.
+  const playtest = join(here, '..', '..', 'playtest');
+  if (existsSync(playtest)) {
+    await app.register(fastifyStatic, { root: join(here, '..', '..', 'assets', 'kato8'), prefix: '/playtest/media/', decorateReply: false });
+    await app.register(fastifyStatic, { root: playtest, prefix: '/playtest/', decorateReply: false });
+    app.get('/playtest', async (_req, reply) => reply.redirect('/playtest/'));
+  }
+
   // Serve the built dashboard if present (npm run build in ../dashboard).
   const dist = join(here, '..', '..', 'dashboard', 'dist');
   if (existsSync(dist)) {
     await app.register(fastifyStatic, { root: dist, prefix: '/' });
-    app.setNotFoundHandler((req, reply) => (/^\/(v1|cdn|tv)\//.test(req.url) ? reply.status(404).send({ error: { code: 'not_found', message: 'no such route', request_id: req.id } }) : reply.sendFile('index.html')));
+    app.setNotFoundHandler((req, reply) => (/^\/(v1|cdn|tv|playtest)\//.test(req.url) ? reply.status(404).send({ error: { code: 'not_found', message: 'no such route', request_id: req.id } }) : reply.sendFile('index.html')));
   }
   return app;
 }
