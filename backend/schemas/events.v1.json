@@ -802,6 +802,38 @@
         },
         "additionalProperties": false
       }
+    },
+    "level_started": {
+      "envelope_required": [
+        "level_id"
+      ],
+      "data": {
+        "type": "object",
+        "properties": {
+          "from_level_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128
+          },
+          "load_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reason": {
+            "enum": [
+              "new_game",
+              "continue",
+              "next",
+              "retry",
+              "back",
+              "travel"
+            ]
+          }
+        },
+        "additionalProperties": true
+      }
     }
   }
 }

@@ -16,13 +16,14 @@ import { AdvertiserReport } from './pages/AdvertiserReport';
 import { Finance } from './pages/Finance';
 import { Partnerships } from './pages/Partnerships';
 import { Audience } from './pages/Audience';
+import { Journeys } from './pages/Journeys';
 
 export interface Catalog {
   levels: Row[]; placements: Row[]; advertisers: Row[]; campaigns: Row[]; line_items: Row[]; creatives: Row[];
   placement: (id: string) => Row | undefined; campaign: (id: string) => Row | undefined; creative: (id: string) => Row | undefined;
   advertiser: (id: string) => Row | undefined; level: (id: string) => Row | undefined;
 }
-interface Ctx { filters: Filters; catalog: Catalog; viewer: Viewer }
+interface Ctx { filters: Filters; catalog: Catalog; viewer: Viewer; go: (page: string, arg?: string) => void; pageArg?: string }
 const AppCtx = createContext<Ctx>(null as any);
 export const useApp = () => useContext(AppCtx);
 
@@ -30,6 +31,7 @@ const PAGES = [
   { key: 'overview', label: 'Overview', icon: '◧', staff: false, el: Overview },
   { key: 'advertiser', label: 'Advertiser report', icon: '◑', staff: false, el: AdvertiserReport },
   { key: 'audience', label: 'Audience and players', icon: '☺', staff: false, el: Audience },
+  { key: 'journeys', label: 'Player journeys', icon: '↝', staff: false, el: Journeys },
   { key: 'finance', label: 'Spend and ROI', icon: '$', staff: false, el: Finance },
   { key: 'partners', label: 'Streaming partners', icon: '▶', staff: false, el: Partnerships },
   { key: 'adtest', label: 'Amryn and Kato.8', icon: '★', staff: true, el: AdTest },
@@ -54,6 +56,8 @@ export function App() {
   const isStaff = viewer.role !== 'advertiser_viewer';
   const [page, setPage] = useState(() => new URLSearchParams(location.search).get('page') ?? location.hash.slice(1) ?? 'overview');
   const [range, setRange] = useState(14);
+  const [pageArg, setPageArg] = useState<string | undefined>(() => new URLSearchParams(location.search).get('arg') ?? undefined);
+  const go = (p: string, arg?: string) => { setPageArg(arg); setPage(p); window.scrollTo(0, 0); };
   const [dataState, setDataState] = useState<'live' | 'final'>('live');
   const [adFormat, setAdFormat] = useState('');
   const [level, setLevel] = useState('');
@@ -90,11 +94,11 @@ export function App() {
         <nav className="nav" aria-label="Sections">
           <div className="nav-section">{isStaff ? 'Reporting' : 'Your campaigns'}</div>
           {pages.filter((p) => !('ops' in p)).map((p) => (
-            <button key={p.key} aria-current={p.key === current.key ? 'page' : undefined} onClick={() => setPage(p.key)}><span aria-hidden>{p.icon}</span>{p.label}</button>
+            <button key={p.key} aria-current={p.key === current.key ? 'page' : undefined} onClick={() => go(p.key)}><span aria-hidden>{p.icon}</span>{p.label}</button>
           ))}
           <div className="nav-section">{isStaff ? 'Operations' : 'Your ads'}</div>
           {pages.filter((p) => 'ops' in p).map((p) => (
-            <button key={p.key} aria-current={p.key === current.key ? 'page' : undefined} onClick={() => setPage(p.key)}><span aria-hidden>{p.icon}</span>{p.label}</button>
+            <button key={p.key} aria-current={p.key === current.key ? 'page' : undefined} onClick={() => go(p.key)}><span aria-hidden>{p.icon}</span>{p.label}</button>
           ))}
         </nav>
       </aside>
@@ -139,7 +143,7 @@ export function App() {
         </div>
         {!isStaff && <div className="notice">Advertiser view: final, billable numbers for your campaigns only. Rows with fewer than 50 unique players are hidden to protect player privacy.</div>}
         {catalog ? (
-          <AppCtx.Provider value={{ filters, catalog, viewer }}>
+          <AppCtx.Provider value={{ filters, catalog, viewer, go, pageArg }}>
             <Page key={viewer.key} />
           </AppCtx.Provider>
         ) : <Loading error={cat.error} />}

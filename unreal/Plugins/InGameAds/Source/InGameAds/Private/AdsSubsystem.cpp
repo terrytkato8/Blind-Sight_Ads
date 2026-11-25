@@ -17,6 +17,7 @@
 #include "DrawDebugHelpers.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
+#include "UObject/UObjectGlobals.h"
 #include "Misc/Paths.h"
 #include "HAL/IConsoleManager.h"
 #include "GenericPlatform/GenericPlatformHttp.h"
@@ -119,6 +120,8 @@ void UAdsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	FetchConfig();
 
 	WorldCleanupHandle = FWorldDelegates::OnWorldCleanup.AddUObject(this, &UAdsSubsystem::OnWorldCleanup);
+	PreLoadMapHandle = FCoreUObjectDelegates::PreLoadMap.AddUObject(this, &UAdsSubsystem::OnPreLoadMap);
+	PostLoadMapHandle = FCoreUObjectDelegates::PostLoadMapWithWorld.AddUObject(this, &UAdsSubsystem::OnPostLoadMap);
 	DeactivateHandle = FCoreDelegates::ApplicationWillDeactivateDelegate.AddUObject(this, &UAdsSubsystem::OnAppDeactivate);
 	ReactivateHandle = FCoreDelegates::ApplicationHasReactivatedDelegate.AddUObject(this, &UAdsSubsystem::OnAppReactivate);
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UAdsSubsystem::Tick), 0.f);
@@ -130,6 +133,8 @@ void UAdsSubsystem::Deinitialize()
 {
 	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
 	FWorldDelegates::OnWorldCleanup.Remove(WorldCleanupHandle);
+	FCoreUObjectDelegates::PreLoadMap.Remove(PreLoadMapHandle);
+	FCoreUObjectDelegates::PostLoadMapWithWorld.Remove(PostLoadMapHandle);
 	FCoreDelegates::ApplicationWillDeactivateDelegate.Remove(DeactivateHandle);
 	FCoreDelegates::ApplicationHasReactivatedDelegate.Remove(ReactivateHandle);
 
@@ -173,6 +178,26 @@ void UAdsSubsystem::EndSession(const TCHAR* Reason)
 		if (UAdPlacementComponent* C = W.Get()) C->CloseAll(Reason, Now);
 	}
 	SendHeartbeat();
+}
+
+void UAdsSubsystem::OnPreLoadMap(const FString&)
+{
+	MapLoadStartSeconds = FPlatformTime::Seconds();
+}
+
+void UAdsSubsystem::OnPostLoadMap(UWorld* World)
+{
+	if (!World || !World->IsGameWorld() || World->GetGameInstance() != GetGameInstance()) return;
+	const FString Level = LevelIdOf(World);
+	TSharedRef<FJsonObject> D = MakeShared<FJsonObject>();
+	if (!LastLevelId.IsEmpty()) D->SetStringField(TEXT("from_level_id"), LastLevelId);
+	if (MapLoadStartSeconds > 0) D->SetNumberField(TEXT("load_ms"), FMath::RoundToInt((FPlatformTime::Seconds() - MapLoadStartSeconds) * 1000.0));
+	D->SetStringField(TEXT("reason"), LastLevelId.IsEmpty() ? TEXT("continue") : LastLevelId == Level ? TEXT("retry") : TEXT("travel"));
+	LevelOverride = Level;
+	EmitFor(nullptr, TEXT("level_started"), AdsNowMs(), D);
+	LevelOverride.Reset();
+	LastLevelId = Level;
+	MapLoadStartSeconds = 0;
 }
 
 void UAdsSubsystem::OnWorldCleanup(UWorld* World, bool, bool)
@@ -437,6 +462,10 @@ void UAdsSubsystem::EmitFor(const UAdPlacementComponent* C, const TCHAR* EventTy
 		const FString Campaign = C->GetCampaignId();
 		if (!Creative.IsEmpty()) E->SetStringField(TEXT("creative_id"), Creative);
 		if (!Campaign.IsEmpty()) E->SetStringField(TEXT("campaign_id"), Campaign);
+	}
+	else if (!LevelOverride.IsEmpty())
+	{
+		E->SetStringField(TEXT("level_id"), LevelOverride);
 	}
 	else if (const APlayerController* PC = LocalPC())
 	{

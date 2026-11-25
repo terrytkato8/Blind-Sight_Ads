@@ -112,6 +112,8 @@ export async function simulateSession(o: SessionOpts): Promise<any[]> {
 
   let t = o.start + between(r, 20_000, 90_000);
   let levelIdx = Math.floor(r() * 2); // most players resume early levels
+  let prevLevel: string | null = null;
+  let moveReason = 'continue';
   let anomalyDone = false;
 
   while (t < end - 60_000) {
@@ -120,6 +122,9 @@ export async function simulateSession(o: SessionOpts): Promise<any[]> {
     const level = order[levelIdx % order.length];
     const visitLen = Math.min(between(r, 5, 18) * 60_000, end - t);
     const visitEnd = t + visitLen;
+    // The plugin reports every map load, so journeys can be drawn even through maps without ads.
+    emit('level_started', t, { level_id: level }, { from_level_id: prevLevel, load_ms: Math.round(lognormal(r, 2_500, 0.5)), reason: prevLevel == null ? 'continue' : moveReason });
+    prevLevel = level;
     const placements: (SimPlacement & { size: readonly number[]; swappable: number })[] = adtest ? TEST_PLACEMENTS.filter((p) => bottleAllowed || p.placement_id !== 'bs_adtest_wine_bottle_01') : PLACEMENTS.filter((p) => p.level_id === level);
     const env0 = { level_id: level };
 
@@ -165,7 +170,11 @@ export async function simulateSession(o: SessionOpts): Promise<any[]> {
     }
 
     t = visitEnd + between(r, 5_000, 40_000); // loading screen
-    levelIdx++;
+    // Mostly forward; sometimes a retry of the same map (caught by the Hunter) or a step back.
+    const roll = r();
+    if (roll < 0.78) { levelIdx++; moveReason = 'next'; }
+    else if (roll < 0.92) moveReason = 'retry';
+    else { levelIdx = Math.max(0, levelIdx - 1); moveReason = 'back'; }
   }
   events.sort((a, b) => a.client_ts - b.client_ts || a.seq - b.seq);
   events.forEach((e, i) => (e.seq = i));

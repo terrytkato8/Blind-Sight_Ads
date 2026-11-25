@@ -178,7 +178,7 @@ function PlayerList({ open, onOpen }: { open: string | null; onOpen: (id: string
 }
 
 function PlayerDetail({ id, onOpen, onClose }: { id: string; onOpen: (id: string) => void; onClose: () => void }) {
-  const { viewer } = useApp();
+  const { viewer, go } = useApp();
   const p = useAsync(() => api<Row>(`/v1/players/${id}`), [id]);
   const [confirm, setConfirm] = useState(false);
   const [note, setNote] = useState('');
@@ -199,6 +199,7 @@ function PlayerDetail({ id, onOpen, onClose }: { id: string; onOpen: (id: string
     <div ref={ref} className="player-detail">
     <Card title={<>Player <span className="mono">{shortId(id)}</span></>} sub={`${PLATFORM[pr.account_platform] ?? 'Unknown'} account · first played ${ago(d.totals.first_seen_ts)} · last played ${ago(d.totals.last_played_ts)}`}
       actions={<div className="filters">
+        <button className="btn btn-sm btn-primary" onClick={() => go('journeys', id)}>View journey</button>
         {admin && <button className="btn btn-sm" onClick={exportJson}>Export data</button>}
         {admin && (confirm ? <button className="btn btn-sm btn-danger" onClick={erase}>Confirm erase</button> : <button className="btn btn-sm" onClick={() => setConfirm(true)}>Erase player</button>)}
         <button className="btn btn-sm" onClick={onClose} aria-label="Close">Close</button>

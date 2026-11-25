@@ -142,6 +142,13 @@ private:
 	void StartSession();
 	void EndSession(const TCHAR* Reason);
 	void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
+	/** Map loads are sent as level_started, so player journeys can be drawn through maps with and without ads. */
+	void OnPreLoadMap(const FString& MapName);
+	void OnPostLoadMap(UWorld* World);
+	FDelegateHandle PreLoadMapHandle, PostLoadMapHandle;
+	FString LastLevelId;
+	FString LevelOverride;
+	double MapLoadStartSeconds = 0;
 	void OnAppDeactivate();
 	void OnAppReactivate();
 	APlayerController* LocalPC() const;
