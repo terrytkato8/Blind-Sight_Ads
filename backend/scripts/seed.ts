@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, get } from '../src/db.js';
 import { seedCatalog, BUILDS, GAME_ID } from '../src/sim/catalog.js';
+import { seedPartners } from '../src/sim/partners.js';
 import { simulateSession, mulberry32, type SlotAd } from '../src/sim/simulator.js';
 import { decide } from '../src/lib/decision.js';
 import { ingestBatch } from '../src/lib/ingest.js';
@@ -55,29 +56,33 @@ const t0 = Date.now();
 let sessions = 0, events = 0, rejected = 0, accepted = 0;
 const prod = BUILDS.filter((b) => b.environment === 'prod' && b.allowlisted);
 const dev = BUILDS.find((b) => b.environment === 'dev')!;
+const adtestBuild = BUILDS.find((b) => b.build_id === 'bs-adtest-ue-staging-1')!;
 
 for (let d = 0; d < DAYS; d++) {
   const dayStart = start0 + d * DAY;
   const dow = new Date(dayStart).getUTCDay();
   const growth = 1 + d * 0.025;
   const count = Math.round(BASE_SESSIONS * growth * (dow === 0 || dow === 6 ? 1.3 : 1) * (0.9 + rng() * 0.2));
-  for (let s = 0; s < count; s++) {
+  // Ad test playtests of the Unreal build (Amryn bottle and Kato.8 TV in Blind Sight's maps), so their reports have history.
+  const adtestCount = Math.round(55 + rng() * 20);
+  for (let s = 0; s < count + adtestCount; s++) {
+    const adtest = s >= count;
     // Evening-heavy start times (UTC).
     const hour = (rng() < 0.65 ? 17 + rng() * 8 : rng() * 24) % 24;
     const start = dayStart + hour * 3_600_000 + rng() * 3_600_000;
     if (start > now - 5 * 60_000) continue;
-    const account = accountPick();
+    const account = adtest ? `steam_tester_${Math.floor(rng() * 700)}` : accountPick();
     if (!regionOf.has(account)) regionOf.set(account, regionPick());
     const region = regionOf.get(account)!;
-    const build = rng() < 0.012 ? dev : d < DAYS / 2 ? prod[0] : rng() < 0.85 ? prod[1] : prod[0];
+    const build = adtest ? adtestBuild : rng() < 0.012 ? dev : d < DAYS / 2 ? prod[0] : rng() < 0.85 ? prod[1] : prod[0];
     const roll = rng();
-    const anomaly = roll < 0.003 ? 'stare' : roll < 0.005 ? 'click_spam' : null;
-    const clockOffsetMs = rng() < 0.004 ? -30 * 3_600_000 : 0;
+    const anomaly = adtest ? null : roll < 0.003 ? 'stare' : roll < 0.005 ? 'click_spam' : null;
+    const clockOffsetMs = !adtest && rng() < 0.004 ? -30 * 3_600_000 : 0;
     const consent = { analytics: rng() < 0.97, ad_tracking: rng() < 0.86 };
 
     const evs = await simulateSession({
       rng, start, accountId: account, salt, gameVersion: build.version, buildId: build.build_id, consent, anomaly, clockOffsetMs,
-      notAfter: now - 60_000,
+      notAfter: now - 60_000, world: adtest ? 'adtest' : 'default',
       decide: (slots, at) => {
         const res = decide(db, { session_id: 'sim', player_id: consent.ad_tracking ? account : null, consent, game_id: GAME_ID, build_id: build.build_id, platform: 'pc', slots }, 'http://localhost/cdn', at);
         const out: Record<string, SlotAd[]> = {};
@@ -102,6 +107,8 @@ for (let d = 0; d < DAYS; d++) {
   }
   process.stdout.write(`day ${new Date(dayStart).toISOString().slice(0, 10)}: ${count} sessions planned\n`);
 }
+
+seedPartners(db, start0, DAYS, rng);
 
 const closed = closeStaleExposures(db, now + 3_600_000);
 const flagged = flagSuspectSessions(db);

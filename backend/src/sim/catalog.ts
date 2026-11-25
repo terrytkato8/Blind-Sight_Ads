@@ -111,6 +111,8 @@ export const DEV_TOKENS = {
   admin: 'dev-admin-token',
   ops: 'dev-ops-token',
   advertiser_lumen: 'dev-lumen-token',
+  advertiser_amryn: 'dev-amryn-token',
+  advertiser_kato8: 'dev-kato8-token',
 };
 
 interface CampaignSeed {
@@ -222,6 +224,8 @@ export function seedCatalog(db: DB, start: string, end: string) {
     run(db, `INSERT INTO users (user_id, email, role, advertiser_id, api_token) VALUES (?,?,?,?,?)`, did('u_ops'), 'ops@studio.local', 'ops', null, DEV_TOKENS.ops);
     seedCms(db, start, end);
     run(db, `INSERT INTO users (user_id, email, role, advertiser_id, api_token) VALUES (?,?,?,?,?)`, did('u_lumen'), 'buyer@lumen.example', 'advertiser_viewer', A.lumen, DEV_TOKENS.advertiser_lumen);
+    run(db, `INSERT INTO users (user_id, email, role, advertiser_id, api_token) VALUES (?,?,?,?,?)`, did('u_amryn'), 'marketing@amryn.example', 'advertiser_viewer', A.amryn, DEV_TOKENS.advertiser_amryn);
+    run(db, `INSERT INTO users (user_id, email, role, advertiser_id, api_token) VALUES (?,?,?,?,?)`, did('u_kato8'), 'ads@kato8.example', 'advertiser_viewer', A.kato8, DEV_TOKENS.advertiser_kato8);
   });
 }
 

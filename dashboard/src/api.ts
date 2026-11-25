@@ -6,6 +6,8 @@ export const VIEWERS: Viewer[] = [
   { key: 'admin', label: 'Studio (admin)', token: 'dev-admin-token', role: 'admin' },
   { key: 'ops', label: 'Studio (ops)', token: 'dev-ops-token', role: 'ops' },
   { key: 'lumen', label: 'Advertiser: Lumen Audio', token: 'dev-lumen-token', role: 'advertiser_viewer' },
+  { key: 'amryn', label: 'Advertiser: Amryn', token: 'dev-amryn-token', role: 'advertiser_viewer' },
+  { key: 'kato8', label: 'Advertiser: Kato.8 Studios', token: 'dev-kato8-token', role: 'advertiser_viewer' },
 ];
 
 let token = VIEWERS[0].token;

@@ -18,6 +18,12 @@ export const settings = {
   advertiserMinUniquePlayers: Number(process.env.ADS_MIN_UNIQUE ?? 50),
   /** An exposure with no exposure_ended is closed at the last heartbeat after this long. */
   inferredCloseAfterMs: 30 * 60_000,
+  /** Rate card for opportunity estimates on the advertiser report (USD). */
+  rateCard: {
+    tv: { cpm: 18, unit: 'viewable_impressions' },
+    radio: { cpm: 12, unit: 'audible_impressions' },
+    placement: { cpm: 10, unit: 'viewable_impressions' },
+  } as Record<string, { cpm: number; unit: string }>,
   remote: {
     upload: { interval_s: 20, max_batch_events: 200, max_queue_mb: 20 },
     sampling: { tick_ms: 100, debug_raw_samples_pct: 1.0 },

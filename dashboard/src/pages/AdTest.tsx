@@ -154,14 +154,12 @@ export function AdTest() {
 
       <div className="grid three">
         <AdCard k="amryn" stats={[
-          ['Viewable impressions', num(ad.amryn.viewable_impressions), 'Times a player really saw the bottle: big enough on screen, mostly unblocked, at a reasonable angle, for 1 s or more. A Hunter only counts inside his sight radius.'],
-          ['Time in view', secs(ad.amryn.total_time_in_view_s), 'Total viewable seconds across all players.'],
-          ['Avg time per view', secs(ad.amryn.avg_time_in_view_s), 'Viewable seconds per viewable impression.'],
+          ['Impressions', num(ad.amryn.viewable_impressions), 'Times a player really saw the bottle: big enough on screen, mostly unblocked, at a reasonable angle, for 1 s or more. A Hunter only counts inside his sight radius.'],
+          ['Players reached', num(ad.amryn.unique_reach), 'Distinct consenting players with at least one impression.'],
           ['Looked at', num(inter.amryn.look_at ?? 0), 'Bottle kept near the centre of the screen for 500 ms or more.'],
           ['Inspected', num(inter.amryn.inspect ?? 0), 'A Hider walked up and pressed Interact on the bottle.'],
-          ['Engagement rate', pct(ad.amryn.placement_engagement), 'Viewable impressions where the player inspected the bottle.'],
-          ['Players reached', num(ad.amryn.unique_reach), 'Distinct consenting players with at least one viewable impression.'],
-          ['Viewability', pct(ad.amryn.viewability_rate), 'Viewable impressions / times the bottle was on screen at all.'],
+          ['Interactions', num(ad.amryn.interactions), 'All deliberate actions on the bottle.'],
+          ['Interaction rate', pct(ad.amryn.placement_engagement), 'Impressions where the player inspected the bottle.'],
         ]} />
         {(['slice', 'youtube'] as AdKey[]).map((k) => (
           <AdCard key={k} k={k} stats={[

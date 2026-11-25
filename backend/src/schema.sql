@@ -379,3 +379,30 @@ CREATE TABLE IF NOT EXISTS finalized_days (
   day          TEXT PRIMARY KEY,
   finalized_at TEXT NOT NULL
 );
+
+-- Streaming partnerships (Twitch, Kick, YouTube). Filled with sample data by the seed until the platform APIs are connected.
+CREATE TABLE IF NOT EXISTS partner_creators (
+  creator_id  TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  platform    TEXT NOT NULL CHECK (platform IN ('twitch','kick','youtube')),
+  channel_url TEXT,
+  followers   INTEGER NOT NULL DEFAULT 0,
+  deal_type   TEXT NOT NULL CHECK (deal_type IN ('sponsored','affiliate','organic')),
+  fee_usd     REAL NOT NULL DEFAULT 0,          -- total fee for the deal period
+  deal_start  TEXT,
+  deal_end    TEXT,
+  deliverables TEXT
+);
+CREATE TABLE IF NOT EXISTS partner_daily (
+  day TEXT NOT NULL, creator_id TEXT NOT NULL REFERENCES partner_creators(creator_id), platform TEXT NOT NULL,
+  streams INTEGER NOT NULL DEFAULT 0, hours_streamed REAL NOT NULL DEFAULT 0, hours_watched REAL NOT NULL DEFAULT 0,
+  avg_viewers REAL NOT NULL DEFAULT 0, peak_viewers INTEGER NOT NULL DEFAULT 0, chat_messages INTEGER NOT NULL DEFAULT 0,
+  clips INTEGER NOT NULL DEFAULT 0, new_followers INTEGER NOT NULL DEFAULT 0, vod_views INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, creator_id)
+);
+-- In-game ads seen on stream: seconds an advertiser's ad was on the streamer's screen, times the viewers watching.
+CREATE TABLE IF NOT EXISTS partner_ad_exposure (
+  day TEXT NOT NULL, creator_id TEXT NOT NULL, platform TEXT NOT NULL, advertiser_id TEXT NOT NULL,
+  seconds_on_screen INTEGER NOT NULL DEFAULT 0, stream_impressions INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, creator_id, advertiser_id)
+);

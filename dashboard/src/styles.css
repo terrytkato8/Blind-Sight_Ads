@@ -280,3 +280,24 @@ button.label-chip[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--lc); 
 .tracker-bar { position: relative; height: 8px; border-radius: 4px; background: var(--grid); min-width: 120px; }
 .tracker-bar > span { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--series-1); }
 .tracker-bar[data-state="ended"] > span { background: var(--series-muted); }
+
+/* Advertiser report, spend, partners */
+.adv-picker { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+.adv-picker .btn[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+.purchase-list { display: grid; gap: 10px; }
+.purchase { display: flex; gap: 12px; align-items: flex-start; }
+.format-pill { flex: none; display: inline-block; font-size: 11px; font-weight: 600; letter-spacing: .02em; padding: 2px 8px; border-radius: 999px;
+  background: var(--accent-soft); color: var(--text-primary); white-space: nowrap; }
+.format-pill[data-kind="new"], .format-pill[data-kind="more"], .format-pill[data-kind="stream"] { background: var(--surface-2); }
+.report-section { margin-top: 28px; }
+.report-section .grid + .grid { margin-top: 16px; }
+.section-title { font-size: 16px; font-weight: 600; margin: 0 0 12px; }
+.section-sub { margin: -6px 0 14px; font-size: 13px; }
+.opp-card { border: 1px dashed var(--border); background: transparent; }
+.opp-head { margin-bottom: 8px; }
+.bench-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.control.bench { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
+.money-input { display: inline-flex; align-items: center; gap: 2px; }
+.money-input input { width: 72px; text-align: right; }
+.roi-up { color: var(--good-text); font-variant-numeric: tabular-nums; }
+.roi-down { color: var(--critical-text, var(--critical)); font-variant-numeric: tabular-nums; }

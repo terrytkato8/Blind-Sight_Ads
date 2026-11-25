@@ -97,3 +97,18 @@ region, object storage and a CDN for creatives, SSO instead of static tokens.
   hidden placement. Blind Sight's `ABSAdProp` hides itself (mesh, collision, interaction) outside its run. Swappable placements (TVs)
   stay; the ad server stops serving their creatives when a schedule ends. Not compiled yet, like the rest of the Unreal code.
 - Known gap: on a dedicated server (no ads plugin there) each client hides the prop itself; the server keeps its collision.
+
+## Advertiser report, spend and ROI, streaming partners (2026-11-25)
+
+- **Advertiser report** (`/v1/advertiser-report`, page "Advertiser report"): only the formats an advertiser bought are reported
+  (placement: impressions, players reached, interactions, interaction rate; TV: impressions, plays, completion, heard, reach;
+  radio: heard, reach, time heard, listened to the end). Below that, "Opportunities to grow" for formats not bought (TV video,
+  radio audio) and unsold placements, estimated from the last 30 days and `settings.rateCard`, plus their ads seen on streams.
+  Advertiser logins see their own report, final data. New dev logins: `dev-amryn-token`, `dev-kato8-token`.
+- **Spend and ROI** (`/v1/finance`): flat deals spread evenly over the flight, CPM deals billed on delivered units up to budget.
+  eCPM, cost per interaction, cost per completed view. ROI is modelled: media value = delivered results x benchmark rates
+  (editable on the page) and optionally stream impressions; replace with sales data when available.
+- **Streaming partners** (`/v1/partners`): tables `partner_creators`, `partner_daily`, `partner_ad_exposure`, filled by
+  `src/sim/partners.ts` with fictional creators until Twitch, Kick and YouTube APIs are connected. Advertisers see only their
+  ads on stream.
+- The seed now also plays ~60 ad test sessions a day (Amryn bottle, Kato.8 TV) so those advertisers have history.
