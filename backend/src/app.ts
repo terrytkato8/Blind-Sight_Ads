@@ -13,6 +13,7 @@ import { managementRoutes } from './routes/management.js';
 import { reportingRoutes } from './routes/reporting.js';
 import { cmsRoutes } from './routes/cms.js';
 import { insightRoutes } from './routes/insights.js';
+import { playerRoutes } from './routes/players.js';
 import { assetDir } from './lib/assets.js';
 import { uuidv7 } from './lib/ids.js';
 
@@ -54,6 +55,7 @@ export async function buildApp(db: DB, opts: { logger?: boolean } = {}): Promise
 
   cmsRoutes(app, db);
   insightRoutes(app, db);
+  playerRoutes(app, db);
 
   // Creative files from the asset library, by content hash (production: object storage behind a CDN, same keys).
   // Range requests work, so the TV can seek in long videos.

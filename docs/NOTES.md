@@ -112,3 +112,37 @@ region, object storage and a CDN for creatives, SSO instead of static tokens.
   `src/sim/partners.ts` with fictional creators until Twitch, Kick and YouTube APIs are connected. Advertisers see only their
   ads on stream.
 - The seed now also plays ~60 ad test sessions a day (Amryn bottle, Kato.8 TV) so those advertisers have history.
+
+## Player data and privacy (2026-11-25)
+
+Player and audience data: who plays (age band, gender, country and state), how they play (time played, sessions,
+last played, time since first session), what they did with each ad object (last seen, last interaction), whether they
+have a Twitch, Kick or YouTube account linked and went live, and which friends they played with.
+
+- **Events.** Two new optional event types, still schema_version 1: `player_profile` (age band, age source, gender,
+  country, subdivision, language, account platform and creation date, linked streaming accounts, live now, friends
+  count) and `party_changed` (salted hashes of the friends in the party). `consent.demographics` is a new optional flag.
+- **Tables.** `player_profiles` (one row per pseudonymous player id) and `player_party` (session, player, friend).
+  Play time and last played come from `sessions`; last interaction per object from `interactions`.
+- **Pseudonymous ids.** The player id is SHA-256(salt + platform account id), made in the game. The backend never sees
+  a name, email, account id, IP, city or coordinates. Country comes from the store account; the IP-derived region is
+  dropped after lookup, as before.
+- **Consent layers.** Nothing player-level without analytics and ad tracking consent (unchanged). Age, gender, country
+  and state are stored only with the separate demographics consent; withdrawing it clears them (`POST /v1/consent`).
+- **Children (COPPA).** An `under_13` profile is never stored. The server removes the player id from every row of that
+  session and marks the session anonymous, so later events stay anonymous too. The plugin stops sending player ids.
+- **Rights.** `GET /v1/players/:id/export` (admin; right of access) and `DELETE /v1/players/:id` (admin; erasure).
+  The game's "Delete my data" button calls `POST /v1/privacy/erase` (signed). Both are written to the audit log.
+  Erasure removes the id; totals keep the anonymous counts.
+- **Who sees what.** Admin and ops see player rows (pseudonymous ids only). Advertisers see only aggregates of the
+  players their ads reached; every group under 50 players folds into "Smaller groups" and is hidden if still under 50.
+  Advertisers never see a player list.
+- **Age gates.** `AGE_GATES` in `src/lib/players.ts`: alcohol (IAB8-18, Amryn) needs 18, or 21 in the US, 20 in Japan,
+  19 in South Korea; unknown age or country fails closed. `/v1/config` sends the gate per placement; the plugin hides
+  the placement for a player who does not pass (`UAdsSubsystem::PassesAgeGate`, wired into `IsPlacementShown`, so
+  `ABSAdProp` hides the bottle with no game change). TV and radio decisions filter age-gated line items using
+  `player_age_band` and `player_country` in the ad request, which are not stored. The Audience page shows a compliance
+  check: viewable impressions of the gated ad by the stored age of the player (under-age should always be 0).
+- **Blind Sight needs an age source.** Steam does not share a player's age, so until the game asks for one (an age
+  prompt on first launch), the Amryn bottle stays hidden. For playtests: `ads.SetAge 25_34 US` (not in shipping builds).
+- **Sample data.** `src/sim/personas.ts` gives each simulated account a stable fictional profile and friends.

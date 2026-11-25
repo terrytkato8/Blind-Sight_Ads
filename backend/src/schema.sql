@@ -354,7 +354,8 @@ CREATE TABLE IF NOT EXISTS sessions (
   max_seq        INTEGER NOT NULL DEFAULT 0,
   event_count    INTEGER NOT NULL DEFAULT 0,
   fps_sum        REAL NOT NULL DEFAULT 0,
-  ivt_flag       TEXT                     -- NULL, 'ivt_general' or 'ivt_suspect'
+  ivt_flag       TEXT,                    -- NULL, 'ivt_general' or 'ivt_suspect'
+  anonymized     INTEGER NOT NULL DEFAULT 0  -- 1 = player id removed for good (under 13); later events stay anonymous
 );
 
 CREATE INDEX IF NOT EXISTS ix_sessions_ivt ON sessions(ivt_flag);
@@ -406,3 +407,48 @@ CREATE TABLE IF NOT EXISTS partner_ad_exposure (
   seconds_on_screen INTEGER NOT NULL DEFAULT 0, stream_impressions INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day, creator_id, advertiser_id)
 );
+
+-- ───────────── Players (pseudonymous) ─────────────
+-- One row per player_id (salted hash of the platform account id; the account id itself never reaches the backend).
+-- Written only for sessions with analytics and ad tracking consent. Demographic columns stay NULL unless the player
+-- also gave demographics consent. Players under 13 are never stored (COPPA). Location is country and state/province
+-- only; no city, IP or coordinates. See docs/NOTES.md, "Player data and privacy".
+CREATE TABLE IF NOT EXISTS player_profiles (
+  player_id        TEXT PRIMARY KEY,
+  game_id          TEXT NOT NULL,
+  first_seen_ts    INTEGER NOT NULL,
+  last_seen_ts     INTEGER NOT NULL,
+  account_platform TEXT,                 -- steam, epic, xbox, psn, other
+  account_created_ts INTEGER,            -- when the platform account was made (tenure on the platform)
+  age_band         TEXT,                 -- 13_17, 18_20, 21_24, 25_34, 35_44, 45_plus, unknown
+  age_source       TEXT,                 -- platform (verified by the store account), self_declared, none
+  gender           TEXT,                 -- self-declared and optional: female, male, nonbinary, other, undisclosed
+  country          TEXT,                 -- ISO 3166-1 alpha-2
+  subdivision      TEXT,                 -- ISO 3166-2 suffix (state/province), only where the game asks for it
+  language         TEXT,
+  linked_streaming TEXT NOT NULL DEFAULT '[]',  -- streaming accounts linked in the game: twitch, kick, youtube
+  is_streaming     INTEGER NOT NULL DEFAULT 0,  -- live right now, as of last_stream_check_ts
+  streaming_platform TEXT,
+  last_stream_check_ts INTEGER,
+  last_live_ts     INTEGER,
+  friends_count    INTEGER,              -- size of the platform friends list (a number only; no friend ids)
+  consent_demographics INTEGER NOT NULL DEFAULT 0,
+  updated_ts       INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_profiles_seen ON player_profiles(last_seen_ts);
+
+-- Friends a player played with: one row per session and friend in the party. Friend ids are hashed the same way.
+CREATE TABLE IF NOT EXISTS player_party (
+  session_id TEXT NOT NULL,
+  player_id  TEXT NOT NULL,
+  friend_id  TEXT NOT NULL,
+  ts         INTEGER NOT NULL,
+  PRIMARY KEY (session_id, player_id, friend_id)
+);
+CREATE INDEX IF NOT EXISTS ix_party_player ON player_party(player_id);
+CREATE INDEX IF NOT EXISTS ix_party_friend ON player_party(friend_id);
+
+CREATE INDEX IF NOT EXISTS ix_sessions_player ON sessions(player_id);
+CREATE INDEX IF NOT EXISTS ix_int_player ON interactions(player_id);
+CREATE INDEX IF NOT EXISTS ix_exp_player ON exposures(player_id);
+CREATE INDEX IF NOT EXISTS ix_aexp_player ON audio_exposures(player_id);

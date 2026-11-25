@@ -15,6 +15,7 @@ import { AdTest } from './pages/AdTest';
 import { AdvertiserReport } from './pages/AdvertiserReport';
 import { Finance } from './pages/Finance';
 import { Partnerships } from './pages/Partnerships';
+import { Audience } from './pages/Audience';
 
 export interface Catalog {
   levels: Row[]; placements: Row[]; advertisers: Row[]; campaigns: Row[]; line_items: Row[]; creatives: Row[];
@@ -28,6 +29,7 @@ export const useApp = () => useContext(AppCtx);
 const PAGES = [
   { key: 'overview', label: 'Overview', icon: '◧', staff: false, el: Overview },
   { key: 'advertiser', label: 'Advertiser report', icon: '◑', staff: false, el: AdvertiserReport },
+  { key: 'audience', label: 'Audience and players', icon: '☺', staff: false, el: Audience },
   { key: 'finance', label: 'Spend and ROI', icon: '$', staff: false, el: Finance },
   { key: 'partners', label: 'Streaming partners', icon: '▶', staff: false, el: Partnerships },
   { key: 'adtest', label: 'Amryn and Kato.8', icon: '★', staff: true, el: AdTest },

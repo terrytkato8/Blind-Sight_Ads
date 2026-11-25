@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { openDb, get } from '../src/db.js';
 import { seedCatalog, BUILDS, GAME_ID } from '../src/sim/catalog.js';
 import { seedPartners } from '../src/sim/partners.js';
+import { personaFor } from '../src/sim/personas.js';
 import { simulateSession, mulberry32, type SlotAd } from '../src/sim/simulator.js';
 import { decide } from '../src/lib/decision.js';
 import { ingestBatch } from '../src/lib/ingest.js';
@@ -78,13 +79,16 @@ for (let d = 0; d < DAYS; d++) {
     const roll = rng();
     const anomaly = adtest ? null : roll < 0.003 ? 'stare' : roll < 0.005 ? 'click_spam' : null;
     const clockOffsetMs = !adtest && rng() < 0.004 ? -30 * 3_600_000 : 0;
-    const consent = { analytics: rng() < 0.97, ad_tracking: rng() < 0.86 };
+    const persona = personaFor(account, region, now);
+    const analytics = rng() < 0.97;
+    const consent = { analytics, ad_tracking: rng() < 0.86, demographics: analytics && persona.shares_demographics };
 
     const evs = await simulateSession({
       rng, start, accountId: account, salt, gameVersion: build.version, buildId: build.build_id, consent, anomaly, clockOffsetMs,
-      notAfter: now - 60_000, world: adtest ? 'adtest' : 'default',
+      notAfter: now - 60_000, world: adtest ? 'adtest' : 'default', persona,
       decide: (slots, at) => {
-        const res = decide(db, { session_id: 'sim', player_id: consent.ad_tracking ? account : null, consent, game_id: GAME_ID, build_id: build.build_id, platform: 'pc', slots }, 'http://localhost/cdn', at);
+        const res = decide(db, { session_id: 'sim', player_id: consent.ad_tracking ? account : null, consent, game_id: GAME_ID, build_id: build.build_id, platform: 'pc', slots,
+          player_age_band: persona.age_band, player_country: persona.country }, 'http://localhost/cdn', at);
         const out: Record<string, SlotAd[]> = {};
         for (const sl of res.slots) out[sl.placement_id] = sl.ads.map((a) => ({ ad_request_id: a.ad_request_id, campaign_id: a.campaign_id, creative_id: a.creative_id, duration_ms: creativeDuration(a.creative_id) }));
         return out;

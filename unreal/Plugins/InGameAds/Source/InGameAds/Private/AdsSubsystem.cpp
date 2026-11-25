@@ -237,14 +237,108 @@ void UAdsSubsystem::SetConsent(bool bAnalytics, bool bAdTracking)
 
 	TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetStringField(TEXT("session_id"), SessionId);
-	TSharedRef<FJsonObject> C = MakeShared<FJsonObject>();
-	C->SetBoolField(TEXT("analytics"), bAnalytics);
-	C->SetBoolField(TEXT("ad_tracking"), bAdTracking);
-	Body->SetObjectField(TEXT("consent"), C);
+	Body->SetObjectField(TEXT("consent"), ConsentJson());
 	HttpClient->PostJson(TEXT("/v1/consent"), ToJson(Body), 10.f, [](const FAdsHttpResult& R)
 	{
 		if (R.Status != 204 && R.Status != 200) UE_LOG(LogInGameAds, Warning, TEXT("Ads: consent update returned %d"), R.Status);
 	});
+}
+
+TSharedRef<FJsonObject> UAdsSubsystem::ConsentJson() const
+{
+	TSharedRef<FJsonObject> C = MakeShared<FJsonObject>();
+	C->SetBoolField(TEXT("analytics"), bConsentAnalytics);
+	C->SetBoolField(TEXT("ad_tracking"), bConsentAdTracking);
+	C->SetBoolField(TEXT("demographics"), bConsentDemographics);
+	return C;
+}
+
+void UAdsSubsystem::SetDemographicsConsent(bool bShare)
+{
+	const bool bWithdrew = bConsentDemographics && !bShare;
+	bConsentDemographics = bShare;
+	if (bWithdrew)
+	{
+		// Clear what the backend stored; the next profile event is sent without demographics.
+		TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+		Body->SetStringField(TEXT("session_id"), SessionId);
+		if (!PlayerId.IsEmpty()) Body->SetStringField(TEXT("player_id"), PlayerId);
+		Body->SetObjectField(TEXT("consent"), ConsentJson());
+		HttpClient->PostJson(TEXT("/v1/consent"), ToJson(Body), 10.f, [](const FAdsHttpResult&) {});
+	}
+	if (bHasProfile) EmitProfile();
+}
+
+void UAdsSubsystem::SetPlayerProfile(const FAdsPlayerProfile& InProfile)
+{
+	Profile = InProfile;
+	bHasProfile = true;
+	if (Profile.AgeBand == EAdsAgeBand::Under13 && !bChildSession)
+	{
+		// COPPA: nothing that identifies a child leaves the device. Drop queued ids and keep only anonymous counts.
+		bChildSession = true;
+		Queue->StripPlayerIds();
+	}
+	EmitProfile();
+	CheckShownChanges(); // age gates may switch placements off (or on)
+}
+
+void UAdsSubsystem::EmitProfile()
+{
+	TSharedRef<FJsonObject> D = MakeShared<FJsonObject>();
+	D->SetStringField(TEXT("age_band"), AdsNames::AgeBand(Profile.AgeBand));
+	if (bChildSession) { EmitFor(nullptr, TEXT("player_profile"), AdsNowMs(), D); return; } // tells the backend to anonymise the session
+	if (Profile.AgeBand != EAdsAgeBand::Unknown) D->SetStringField(TEXT("age_source"), Profile.bAgeFromPlatform ? TEXT("platform") : TEXT("self_declared"));
+	else D->SetStringField(TEXT("age_source"), TEXT("none"));
+	if (!Profile.Gender.IsEmpty()) D->SetStringField(TEXT("gender"), Profile.Gender);
+	if (Profile.Country.Len() == 2) D->SetStringField(TEXT("country"), Profile.Country.ToUpper());
+	if (!Profile.Subdivision.IsEmpty()) D->SetStringField(TEXT("subdivision"), Profile.Subdivision.Left(8));
+	if (!Profile.Language.IsEmpty()) D->SetStringField(TEXT("language"), Profile.Language.Left(16));
+	if (!Profile.AccountPlatform.IsEmpty()) D->SetStringField(TEXT("account_platform"), Profile.AccountPlatform);
+	if (Profile.AccountCreated.GetTicks() > 0) SetInt64(D, TEXT("account_created_ts"), (Profile.AccountCreated - FDateTime(1970, 1, 1)).GetTicks() / ETimespan::TicksPerMillisecond);
+	TArray<TSharedPtr<FJsonValue>> Linked;
+	for (const FString& L : Profile.LinkedStreaming) Linked.Add(MakeShared<FJsonValueString>(L.ToLower()));
+	D->SetArrayField(TEXT("linked_streaming"), Linked);
+	D->SetBoolField(TEXT("is_streaming"), Profile.bIsStreaming);
+	if (Profile.bIsStreaming && !Profile.StreamingPlatform.IsEmpty()) D->SetStringField(TEXT("streaming_platform"), Profile.StreamingPlatform.ToLower());
+	if (Profile.FriendsCount >= 0) D->SetNumberField(TEXT("friends_count"), Profile.FriendsCount);
+	// The backend drops age, gender and location unless consent.demographics is true; the plugin sends the flag with every event.
+	EmitFor(nullptr, TEXT("player_profile"), AdsNowMs(), D);
+}
+
+void UAdsSubsystem::SetPartyFriends(const TArray<FString>& FriendIds)
+{
+	if (bChildSession || Remote.PlayerIdSalt.IsEmpty() || FriendIds.Num() == 0) return;
+	TSharedRef<FJsonObject> D = MakeShared<FJsonObject>();
+	TArray<TSharedPtr<FJsonValue>> Hashed;
+	for (const FString& F : FriendIds)
+	{
+		if (Hashed.Num() >= 16) break;
+		if (!F.IsEmpty()) Hashed.Add(MakeShared<FJsonValueString>(AdsCrypto::HashPlayerId(Remote.PlayerIdSalt, F)));
+	}
+	D->SetNumberField(TEXT("party_size"), Hashed.Num() + 1);
+	D->SetArrayField(TEXT("friend_ids"), Hashed);
+	EmitFor(nullptr, TEXT("party_changed"), AdsNowMs(), D);
+}
+
+void UAdsSubsystem::RequestDataErasure()
+{
+	if (PlayerId.IsEmpty()) return;
+	Queue->StripPlayerIds();
+	TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetStringField(TEXT("player_id"), PlayerId);
+	HttpClient->PostJson(TEXT("/v1/privacy/erase"), ToJson(Body), 10.f, [](const FAdsHttpResult& R)
+	{
+		UE_LOG(LogInGameAds, Log, TEXT("Ads: data erasure request returned %d"), R.Status);
+	});
+}
+
+bool UAdsSubsystem::PassesAgeGate(FName PlacementId) const
+{
+	const FAdsPlacementRemote* R = Remote.Placements.Find(PlacementId.ToString());
+	if (!R) return true;
+	const int32 MinAge = R->MinAgeFor(Profile.Country.ToUpper());
+	return MinAge <= 0 || AdsNames::AgeBandMin(Profile.AgeBand) >= MinAge;
 }
 
 void UAdsSubsystem::RecordInteraction(UAdPlacementComponent* C, EAdInteraction Type, float DurationSeconds)
@@ -324,17 +418,14 @@ void UAdsSubsystem::EmitFor(const UAdPlacementComponent* C, const TCHAR* EventTy
 	E->SetNumberField(TEXT("schema_version"), 1);
 	SetInt64(E, TEXT("client_ts"), TimeMs);
 	E->SetStringField(TEXT("session_id"), SessionId);
-	if (bConsentAdTracking && !PlayerId.IsEmpty()) E->SetStringField(TEXT("player_id"), PlayerId);
+	if (!AttachablePlayerId().IsEmpty()) E->SetStringField(TEXT("player_id"), AttachablePlayerId());
 	E->SetStringField(TEXT("game_id"), S->GameId);
 	const FString Version = GetDefault<UGeneralProjectSettings>()->ProjectVersion;
 	E->SetStringField(TEXT("game_version"), Version.IsEmpty() ? TEXT("0.0.0") : Version);
 	E->SetStringField(TEXT("build_id"), S->BuildId);
 	E->SetStringField(TEXT("platform"), S->Platform);
 	SetInt64(E, TEXT("seq"), Seq++);
-	TSharedRef<FJsonObject> Consent = MakeShared<FJsonObject>();
-	Consent->SetBoolField(TEXT("analytics"), bConsentAnalytics);
-	Consent->SetBoolField(TEXT("ad_tracking"), bConsentAdTracking);
-	E->SetObjectField(TEXT("consent"), Consent);
+	E->SetObjectField(TEXT("consent"), ConsentJson());
 
 	if (C)
 	{
@@ -692,6 +783,17 @@ void UAdsSubsystem::ApplyConfigJson(const TSharedPtr<FJsonObject>& J)
 			FDateTime Dt;
 			if (P->TryGetStringField(TEXT("shown_until"), Iso) && FDateTime::ParseIso8601(*Iso, Dt)) R.ShownUntilMs = Dt.ToUnixTimestamp() * 1000;
 			if (P->TryGetStringField(TEXT("next_shown_at"), Iso) && FDateTime::ParseIso8601(*Iso, Dt)) R.NextShownAtMs = Dt.ToUnixTimestamp() * 1000;
+			const TSharedPtr<FJsonObject>* Gate = nullptr;
+			if (P->TryGetObjectField(TEXT("age_gate"), Gate) && Gate && Gate->IsValid())
+			{
+				R.MinAgeDefault = int32(GetNum(*Gate, TEXT("default_min_age"), 0));
+				R.MinAgeUnknownCountry = int32(GetNum(*Gate, TEXT("unknown_country_min_age"), R.MinAgeDefault));
+				const TSharedPtr<FJsonObject>* By = nullptr;
+				if ((*Gate)->TryGetObjectField(TEXT("min_age_by_country"), By) && By)
+				{
+					for (const TPair<FString, TSharedPtr<FJsonValue>>& KV : (*By)->Values) R.MinAgeByCountry.Add(KV.Key, int32(KV.Value->AsNumber()));
+				}
+			}
 			C.Placements.Add(R.PlacementId, R);
 		}
 	}
@@ -712,7 +814,9 @@ void UAdsSubsystem::ApplyConfigJson(const TSharedPtr<FJsonObject>& J)
 bool UAdsSubsystem::IsPlacementShown(FName PlacementId) const
 {
 	const FAdsPlacementRemote* R = Remote.Placements.Find(PlacementId.ToString());
-	if (!R || R->bSwappable) return true;
+	if (!R) return true;
+	if (!PassesAgeGate(PlacementId)) return false; // age gate: hidden for this player whatever the schedule says
+	if (R->bSwappable) return true;
 	// UTC wall clock. A badly wrong client clock can shift the switch until the next config fetch corrects bShown.
 	const int64 Now = AdsNowMs();
 	if (R->bShown) return R->ShownUntilMs == 0 || Now < R->ShownUntilMs;
@@ -723,7 +827,7 @@ void UAdsSubsystem::CheckShownChanges()
 {
 	for (const TPair<FString, FAdsPlacementRemote>& P : Remote.Placements)
 	{
-		if (P.Value.bSwappable) continue;
+		if (P.Value.bSwappable && P.Value.MinAgeDefault <= 0) continue;
 		const FName Id(*P.Key);
 		const bool bNow = IsPlacementShown(Id);
 		const bool* Was = LastShown.Find(P.Key);
@@ -732,7 +836,8 @@ void UAdsSubsystem::CheckShownChanges()
 		LastShown.Add(P.Key, bNow);
 		if (bWasShown != bNow)
 		{
-			UE_LOG(LogInGameAds, Log, TEXT("Ads: placement %s %s by its run schedule"), *P.Key, bNow ? TEXT("switched on") : TEXT("switched off"));
+			UE_LOG(LogInGameAds, Log, TEXT("Ads: placement %s %s by its %s"), *P.Key, bNow ? TEXT("switched on") : TEXT("switched off"),
+				PassesAgeGate(Id) ? TEXT("run schedule") : TEXT("age gate"));
 			OnPlacementShownChanged.Broadcast(Id, bNow);
 		}
 	}
@@ -760,12 +865,12 @@ void UAdsSubsystem::RequestAdsForPendingSlots()
 	{
 		TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
 		Body->SetStringField(TEXT("session_id"), SessionId);
-		if (bConsentAdTracking && !PlayerId.IsEmpty()) Body->SetStringField(TEXT("player_id"), PlayerId);
+		if (!AttachablePlayerId().IsEmpty()) Body->SetStringField(TEXT("player_id"), AttachablePlayerId());
+		// Used for this decision only (age-restricted advertisers) and not stored by the backend.
+		Body->SetStringField(TEXT("player_age_band"), AdsNames::AgeBand(Profile.AgeBand));
+		if (!Profile.Country.IsEmpty()) Body->SetStringField(TEXT("player_country"), Profile.Country);
 		Body->SetStringField(TEXT("level_id"), Level.Key);
-		TSharedRef<FJsonObject> Consent = MakeShared<FJsonObject>();
-		Consent->SetBoolField(TEXT("analytics"), bConsentAnalytics);
-		Consent->SetBoolField(TEXT("ad_tracking"), bConsentAdTracking);
-		Body->SetObjectField(TEXT("consent"), Consent);
+		Body->SetObjectField(TEXT("consent"), ConsentJson());
 		TArray<TSharedPtr<FJsonValue>> Slots;
 		TMap<FString, TWeakObjectPtr<UAdPlacementComponent>> ById;
 		for (UAdPlacementComponent* C : Level.Value)

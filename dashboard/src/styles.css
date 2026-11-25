@@ -301,3 +301,17 @@ button.label-chip[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--lc); 
 .money-input input { width: 72px; text-align: right; }
 .roi-up { color: var(--good-text); font-variant-numeric: tabular-nums; }
 .roi-down { color: var(--critical-text, var(--critical)); font-variant-numeric: tabular-nums; }
+
+/* Audience and players */
+.link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-align: left; }
+.link:hover { text-decoration: underline; }
+.link:disabled { color: var(--text-secondary); cursor: default; text-decoration: none; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+.search { height: 30px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-1); color: var(--text-primary); padding: 0 10px; min-width: 0; width: 180px; }
+.live-dot { color: var(--critical-text); font-size: 12px; font-weight: 600; }
+.live-dot::before { content: '●'; margin: 0 2px 0 6px; }
+.btn-danger { background: var(--critical); color: #fff; border-color: transparent; }
+.btn-danger:hover { filter: brightness(1.08); background: var(--critical); }
+.grid + .section-title, .card + .section-title, .notice + .section-title, .adv-picker + .grid { margin-top: 24px; }
+.table-more { display: flex; align-items: center; gap: 8px; padding: 10px 0 2px; }
+.player-detail { scroll-margin-top: 16px; } .player-detail + .card { margin-top: 16px; }

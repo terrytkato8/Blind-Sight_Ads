@@ -9,6 +9,7 @@ import type { DB, Row } from '../db.js';
 import { all, get, run } from '../db.js';
 import { uuidv7, utcDay } from './ids.js';
 import { scheduleGate } from './assets.js';
+import { minAgeFor, passesAgeGate } from './players.js';
 
 const PRIORITY = ['sponsorship', 'guaranteed', 'programmatic', 'house'];
 const FORMAT_CREATIVE: Record<string, string[]> = { tv: ['video'], radio: ['audio'], placement: ['image', '3d'] };
@@ -17,11 +18,13 @@ export interface SlotRequest { placement_id: string; ad_format?: string; count?:
 export interface AdRequest {
   session_id: string; player_id?: string | null; game_id: string; build_id: string; platform: string;
   level_id?: string; consent?: { analytics: boolean; ad_tracking: boolean }; slots: SlotRequest[];
+  /** The local player's age band and country, for age-restricted advertisers (alcohol). Missing = unknown, which fails closed. */
+  player_age_band?: string | null; player_country?: string | null;
   /** QA only: honour slot.force_creative_id. Set by the route for non-production builds. */
   allow_force?: boolean;
 }
 
-function eligible(db: DB, placement: Row, platform: string, now: number): Row[] {
+function eligible(db: DB, placement: Row, platform: string, now: number, req?: Pick<AdRequest, 'player_age_band' | 'player_country'>): Row[] {
   const iso = new Date(now).toISOString();
   const lis = all(db, `SELECT li.*, c.start_at, c.end_at, c.advertiser_id, a.category AS advertiser_category
       FROM line_items li JOIN campaigns c ON c.campaign_id = li.campaign_id JOIN advertisers a ON a.advertiser_id = c.advertiser_id
@@ -37,6 +40,8 @@ function eligible(db: DB, placement: Row, platform: string, now: number): Row[] 
     if (t.platforms && !t.platforms.includes(platform)) return false;
     if (li.advertiser_category && blocked.includes(li.advertiser_category)) return false;
     if (allowed.length && li.advertiser_category && !allowed.includes(li.advertiser_category)) return false;
+    const minAge = Math.max(minAgeFor(li.advertiser_category, req?.player_country) ?? 0, Number(t.min_age ?? 0)) || null;
+    if (!passesAgeGate(req?.player_age_band, minAge)) return false;
     return true;
   });
 }
@@ -79,7 +84,7 @@ export function decide(db: DB, req: AdRequest, cdnBase: string, now = Date.now()
       .map((c) => { const g = scheduleGate(db, c.creative_id, placement.placement_id, now); return g.ok ? { ...c, weight: g.weight ?? c.weight } : null; })
       .filter(Boolean) as (Row & { weight: number })[];
     // Line items with nothing servable right now (e.g. every creative outside its schedule) drop out, so lower priorities can fill.
-    const candidates = eligible(db, placement, req.platform, now)
+    const candidates = eligible(db, placement, req.platform, now, req)
       .filter((li) => underPacing(db, li, now) && underFreqCap(db, li, req.player_id, now))
       .map((li): Row => ({ ...li, servable: servable(li) }))
       .filter((li) => li.servable.length)

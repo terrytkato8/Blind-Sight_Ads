@@ -58,6 +58,35 @@ const TCHAR* AdsNames::Interaction(EAdInteraction I)
 	}
 }
 
+const TCHAR* AdsNames::AgeBand(EAdsAgeBand B)
+{
+	switch (B)
+	{
+	case EAdsAgeBand::Under13: return TEXT("under_13");
+	case EAdsAgeBand::Age13to17: return TEXT("13_17");
+	case EAdsAgeBand::Age18to20: return TEXT("18_20");
+	case EAdsAgeBand::Age21to24: return TEXT("21_24");
+	case EAdsAgeBand::Age25to34: return TEXT("25_34");
+	case EAdsAgeBand::Age35to44: return TEXT("35_44");
+	case EAdsAgeBand::Age45Plus: return TEXT("45_plus");
+	default: return TEXT("unknown");
+	}
+}
+
+int32 AdsNames::AgeBandMin(EAdsAgeBand B)
+{
+	switch (B)
+	{
+	case EAdsAgeBand::Age13to17: return 13;
+	case EAdsAgeBand::Age18to20: return 18;
+	case EAdsAgeBand::Age21to24: return 21;
+	case EAdsAgeBand::Age25to34: return 25;
+	case EAdsAgeBand::Age35to44: return 35;
+	case EAdsAgeBand::Age45Plus: return 45;
+	default: return -1;
+	}
+}
+
 int64 AdsNowMs()
 {
 	return (FDateTime::UtcNow() - FDateTime(1970, 1, 1)).GetTicks() / ETimespan::TicksPerMillisecond;
@@ -113,6 +142,28 @@ namespace
 			if (Args.Num() < 2) { UE_LOG(LogInGameAds, Display, TEXT("Usage: ads.ForceCreative <placement_id> <creative_id>")); return; }
 			ForEachAdsSubsystem([&Args](UAdsSubsystem& S) { S.ForceCreative(FName(*Args[0]), Args[1]); });
 		}), ECVF_Cheat);
+
+#if !UE_BUILD_SHIPPING
+	/** Playtests without an age prompt: age-gated ads (the Amryn bottle) stay hidden until the game sets an age. */
+	FAutoConsoleCommand CmdSetAge(TEXT("ads.SetAge"),
+		TEXT("ads.SetAge <13_17|18_20|21_24|25_34|35_44|45_plus|unknown> [country]: sets the local player's age band for age gates (not in shipping builds)."),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+		{
+			if (Args.Num() < 1) { UE_LOG(LogInGameAds, Display, TEXT("Usage: ads.SetAge <band> [country]")); return; }
+			EAdsAgeBand Band = EAdsAgeBand::Unknown;
+			for (uint8 B = 0; B <= uint8(EAdsAgeBand::Age45Plus); B++)
+			{
+				if (Args[0] == AdsNames::AgeBand(EAdsAgeBand(B))) Band = EAdsAgeBand(B);
+			}
+			ForEachAdsSubsystem([&](UAdsSubsystem& S)
+			{
+				FAdsPlayerProfile P;
+				P.AgeBand = Band;
+				P.Country = Args.Num() > 1 ? Args[1].ToUpper() : FString(TEXT("US"));
+				S.SetPlayerProfile(P);
+			});
+		}), ECVF_Cheat);
+#endif
 }
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, InGameAds);

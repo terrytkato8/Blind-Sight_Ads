@@ -68,9 +68,10 @@ export const formatLabel = (f: string) => FORMAT_LABEL[f] ?? f;
 
 export interface Column<T> { key: string; label: string; num?: boolean; render?: (r: T) => ReactNode; sortValue?: (r: T) => any; total?: ReactNode }
 
-export function DataTable<T extends Record<string, any>>({ rows, columns, initialSort, footer, empty = 'No data for this range.' }:
-  { rows: T[]; columns: Column<T>[]; initialSort?: { key: string; dir: 'asc' | 'desc' }; footer?: boolean; empty?: string }) {
+export function DataTable<T extends Record<string, any>>({ rows, columns, initialSort, footer, empty = 'No data for this range.', pageSize }:
+  { rows: T[]; columns: Column<T>[]; initialSort?: { key: string; dir: 'asc' | 'desc' }; footer?: boolean; empty?: string; pageSize?: number }) {
   const [sort, setSort] = useState(initialSort);
+  const [shown, setShown] = useState(pageSize ?? Infinity);
   const sorted = useMemo(() => {
     if (!sort) return rows;
     const col = columns.find((c) => c.key === sort.key);
@@ -96,12 +97,16 @@ export function DataTable<T extends Record<string, any>>({ rows, columns, initia
           </tr>
         </thead>
         <tbody>
-          {sorted.map((r, i) => (
+          {sorted.slice(0, shown).map((r, i) => (
             <tr key={i}>{columns.map((c) => <td key={c.key} className={c.num ? 'num' : ''}>{c.render ? c.render(r) : r[c.key]}</td>)}</tr>
           ))}
         </tbody>
         {footer && <tfoot><tr>{columns.map((c) => <td key={c.key} className={c.num ? 'num' : ''}>{c.total ?? ''}</td>)}</tr></tfoot>}
       </table>
+      {sorted.length > shown && (
+        <div className="table-more"><button className="btn btn-sm" onClick={() => setShown(shown + (pageSize ?? 25))}>Show {Math.min(pageSize ?? 25, sorted.length - shown)} more</button>
+          <span className="cell-sub"> {shown} of {sorted.length}</span></div>
+      )}
     </div>
   );
 }

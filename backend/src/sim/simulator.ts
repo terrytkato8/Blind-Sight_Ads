@@ -6,6 +6,8 @@
  */
 import { uuidv7, hashPlayerId } from '../lib/ids.js';
 import { ADTEST_LEVELS, PLACEMENTS, STATIC_CREATIVES, TEST_PLACEMENTS, ids } from './catalog.js';
+import type { Persona } from './personas.js';
+import { minAgeFor, passesAgeGate } from '../lib/players.js';
 
 export type Rng = () => number;
 /** Small deterministic PRNG (mulberry32) so seeds are reproducible. */
@@ -41,8 +43,10 @@ export interface SessionOpts {
   gameVersion: string;
   buildId: string;
   platform?: string;
-  consent: { analytics: boolean; ad_tracking: boolean };
+  consent: { analytics: boolean; ad_tracking: boolean; demographics?: boolean };
   decide: DecideFn;
+  /** Sample player profile: sent as player_profile (and party_changed when playing with friends) at session start. */
+  persona?: Persona;
   /** Ends the session early if it would run past this time. */
   notAfter?: number;
   anomaly?: 'stare' | 'click_spam' | null;
@@ -88,6 +92,24 @@ export async function simulateSession(o: SessionOpts): Promise<any[]> {
     emit('session_heartbeat', t, {}, { is_foreground: true, is_paused: chance(r, 0.04), fps_avg: round(between(r, 55, 144)), plugin_ms_avg: round(lognormal(r, 0.09, 0.4), 3) });
   }
 
+  const pp = o.persona;
+  if (pp && playerId) {
+    const live = pp.linked_streaming.length > 0 && chance(r, pp.live_chance);
+    emit('player_profile', o.start + 800, {}, {
+      age_band: pp.age_band, age_source: pp.age_source, gender: pp.gender, country: pp.country, ...(pp.subdivision ? { subdivision: pp.subdivision } : {}),
+      language: pp.language, account_platform: pp.account_platform, account_created_ts: pp.account_created_ts,
+      linked_streaming: pp.linked_streaming, is_streaming: live, streaming_platform: live ? pick(r, pp.linked_streaming) : null, friends_count: pp.friends_count,
+    });
+    if (pp.friends.length && chance(r, pp.party_chance)) {
+      const party = pp.friends.filter(() => chance(r, 0.5)).slice(0, 3);
+      if (!party.length) party.push(pp.friends[0]);
+      emit('party_changed', o.start + 1_500, {}, { party_size: party.length + 1, friend_ids: party.map((f) => hashPlayerId(o.salt, f)) });
+    }
+  }
+  // Age gate, enforced in the game from the local player's age (known locally even when not shared): the Amryn bottle
+  // is hidden for players under the drinking age in their country, so it is never shown or measured for them.
+  const bottleAllowed = !pp || passesAgeGate(pp.age_band, minAgeFor('IAB8-18', pp.country));
+
   let t = o.start + between(r, 20_000, 90_000);
   let levelIdx = Math.floor(r() * 2); // most players resume early levels
   let anomalyDone = false;
@@ -98,7 +120,7 @@ export async function simulateSession(o: SessionOpts): Promise<any[]> {
     const level = order[levelIdx % order.length];
     const visitLen = Math.min(between(r, 5, 18) * 60_000, end - t);
     const visitEnd = t + visitLen;
-    const placements: (SimPlacement & { size: readonly number[]; swappable: number })[] = adtest ? TEST_PLACEMENTS : PLACEMENTS.filter((p) => p.level_id === level);
+    const placements: (SimPlacement & { size: readonly number[]; swappable: number })[] = adtest ? TEST_PLACEMENTS.filter((p) => bottleAllowed || p.placement_id !== 'bs_adtest_wine_bottle_01') : PLACEMENTS.filter((p) => p.level_id === level);
     const env0 = { level_id: level };
 
     // Spawn ad objects.

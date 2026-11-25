@@ -137,6 +137,9 @@
           },
           "ad_tracking": {
             "type": "boolean"
+          },
+          "demographics": {
+            "type": "boolean"
           }
         },
         "additionalProperties": true
@@ -679,6 +682,125 @@
       ],
       "data": {
         "type": "object"
+      }
+    },
+    "player_profile": {
+      "envelope_required": [],
+      "data": {
+        "type": "object",
+        "required": [
+          "age_band"
+        ],
+        "properties": {
+          "age_band": {
+            "enum": [
+              "under_13",
+              "13_17",
+              "18_20",
+              "21_24",
+              "25_34",
+              "35_44",
+              "45_plus",
+              "unknown"
+            ]
+          },
+          "age_source": {
+            "enum": [
+              "platform",
+              "self_declared",
+              "none"
+            ]
+          },
+          "gender": {
+            "enum": [
+              "female",
+              "male",
+              "nonbinary",
+              "other",
+              "undisclosed"
+            ]
+          },
+          "country": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "subdivision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 8
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "account_platform": {
+            "enum": [
+              "steam",
+              "epic",
+              "xbox",
+              "psn",
+              "nintendo",
+              "other"
+            ]
+          },
+          "account_created_ts": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "linked_streaming": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "twitch",
+                "kick",
+                "youtube"
+              ]
+            },
+            "maxItems": 3
+          },
+          "is_streaming": {
+            "type": "boolean"
+          },
+          "streaming_platform": {
+            "enum": [
+              "twitch",
+              "kick",
+              "youtube",
+              null
+            ]
+          },
+          "friends_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "party_changed": {
+      "envelope_required": [],
+      "data": {
+        "type": "object",
+        "required": [
+          "friend_ids"
+        ],
+        "properties": {
+          "party_size": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "friend_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "maxItems": 16
+          }
+        },
+        "additionalProperties": false
       }
     }
   }

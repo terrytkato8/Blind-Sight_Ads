@@ -41,12 +41,61 @@ enum class EAdInteraction : uint8
 	VolumeChange
 };
 
+/** Age bands, never a birth date. Unknown fails every age gate. Under13 is never sent with a player id (COPPA). */
+UENUM(BlueprintType)
+enum class EAdsAgeBand : uint8
+{
+	Unknown,
+	Under13,
+	Age13to17 UMETA(DisplayName = "13 to 17"),
+	Age18to20 UMETA(DisplayName = "18 to 20"),
+	Age21to24 UMETA(DisplayName = "21 to 24"),
+	Age25to34 UMETA(DisplayName = "25 to 34"),
+	Age35to44 UMETA(DisplayName = "35 to 44"),
+	Age45Plus UMETA(DisplayName = "45 and over")
+};
+
+/**
+ * What the game knows about the local player, from the store account (Steam, Epic, console) or the game's own
+ * age prompt. Sent as player_profile. Age, gender and location reach the backend only with demographics consent;
+ * the age band is always used on the device for age gates (alcohol ads), whatever the consent.
+ */
+USTRUCT(BlueprintType)
+struct FAdsPlayerProfile
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ads") EAdsAgeBand AgeBand = EAdsAgeBand::Unknown;
+	/** True when the age comes from the store account (verified), false when the player typed it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ads") bool bAgeFromPlatform = false;
+	/** Optional and self-declared: female, male, nonbinary, other, undisclosed. Empty = not asked. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ads") FString Gender;
+	/** ISO 3166-1 alpha-2 (store account country). Used on the device for the drinking age; never a city. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ads") FString Country;
+	/** Optional ISO 3166-2 suffix (state or province), e.g. CA for California. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ads") FString Subdivision;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ads") FString Language;
+	/** steam, epic, xbox, psn, nintendo, other. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ads") FString AccountPlatform;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ads") FDateTime AccountCreated;
+	/** Streaming accounts the player linked in the game: twitch, kick, youtube. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ads") TArray<FString> LinkedStreaming;
+	/** Live right now (from the platform's API through the account link, or the game's own stream detection). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ads") bool bIsStreaming = false;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ads") FString StreamingPlatform;
+	/** Size of the platform friends list. A number only; friend ids are never sent from here. -1 = unknown. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ads") int32 FriendsCount = -1;
+};
+
 /** Wire names, exactly as the backend schema expects. */
 namespace AdsNames
 {
 	INGAMEADS_API const TCHAR* Format(EAdFormat F);
 	INGAMEADS_API const TCHAR* Surface(EAdSurfaceType S);
 	INGAMEADS_API const TCHAR* Interaction(EAdInteraction I);
+	INGAMEADS_API const TCHAR* AgeBand(EAdsAgeBand B);
+	/** Lowest age in a band; -1 for Unknown and Under13 so they never pass an age gate. */
+	INGAMEADS_API int32 AgeBandMin(EAdsAgeBand B);
 }
 
 /** Thresholds from GET /v1/config. Defaults match the spec so the plugin works offline. */
@@ -77,6 +126,17 @@ struct FAdsPlacementRemote
 	/** Unix ms when a live run ends (0 = no end known) and when the next run starts (0 = none). Lets the game switch on time between config fetches. */
 	int64 ShownUntilMs = 0;
 	int64 NextShownAtMs = 0;
+	/** Age gate (alcohol and similar): 0 = none. Minimum age by country, the default elsewhere, and the one used when the country is unknown. */
+	int32 MinAgeDefault = 0;
+	int32 MinAgeUnknownCountry = 0;
+	TMap<FString, int32> MinAgeByCountry;
+	int32 MinAgeFor(const FString& Country) const
+	{
+		if (MinAgeDefault <= 0) return 0;
+		if (Country.IsEmpty()) return FMath::Max(MinAgeDefault, MinAgeUnknownCountry);
+		const int32* A = MinAgeByCountry.Find(Country);
+		return A ? *A : MinAgeDefault;
+	}
 };
 
 struct FAdsRemoteConfig

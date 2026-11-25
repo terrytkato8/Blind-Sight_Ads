@@ -45,6 +45,27 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Ads")
 	void SetConsent(bool bAnalytics, bool bAdTracking);
 
+	/** Whether the player agreed to share age, gender and country (a separate, optional choice in the consent flow). */
+	UFUNCTION(BlueprintCallable, Category = "Ads")
+	void SetDemographicsConsent(bool bShare);
+
+	/**
+	 * The local player's profile (age band, country, streaming accounts, friends count). Call after sign-in and when it
+	 * changes (went live, linked an account). Also applies age gates on the device: a placement whose advertiser needs
+	 * an age the player does not have is switched off through OnPlacementShownChanged. An Under13 profile makes the
+	 * session anonymous: player ids are dropped and never sent again this session.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Ads")
+	void SetPlayerProfile(const FAdsPlayerProfile& Profile);
+
+	/** Friends in the local player's party (platform account ids; only salted hashes are sent). Call when the party changes. */
+	UFUNCTION(BlueprintCallable, Category = "Ads")
+	void SetPartyFriends(const TArray<FString>& FriendPlatformAccountIds);
+
+	/** "Delete my data" in the game's privacy menu: asks the backend to erase everything stored under this player. */
+	UFUNCTION(BlueprintCallable, Category = "Ads")
+	void RequestDataErasure();
+
 	/** Platform account id; only a salted SHA-256 is kept. */
 	UFUNCTION(BlueprintCallable, Category = "Ads")
 	void SetPlayerAccountId(const FString& PlatformAccountId);
@@ -72,6 +93,10 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "Ads")
 	bool IsPlacementShown(FName PlacementId) const;
+
+	/** False when the placement has an age gate the local player does not pass (unknown age fails). */
+	UFUNCTION(BlueprintPure, Category = "Ads")
+	bool PassesAgeGate(FName PlacementId) const;
 
 	/** Fires when a placement starts or stops being shown. Actors that carry a baked-in ad hide or show themselves on it. */
 	UPROPERTY(BlueprintAssignable, Category = "Ads")
@@ -144,6 +169,15 @@ private:
 	bool bConsentKnown = false;
 	bool bConsentAnalytics = false;
 	bool bConsentAdTracking = false;
+	bool bConsentDemographics = false;
+	/** An under-13 profile was set: no player id leaves the device for the rest of the session. */
+	bool bChildSession = false;
+	bool bHasProfile = false;
+	FAdsPlayerProfile Profile;
+	void EmitProfile();
+	/** Player id to attach, or empty: needs ad tracking consent and not a child session. */
+	FString AttachablePlayerId() const { return bConsentAdTracking && !bChildSession ? PlayerId : FString(); }
+	TSharedRef<FJsonObject> ConsentJson() const;
 	bool bSceneObscured = false;
 	bool bAppActive = true;
 	bool bCompetingAudio = false;
