@@ -144,5 +144,7 @@ have a Twitch, Kick or YouTube account linked and went live, and which friends t
   `player_age_band` and `player_country` in the ad request, which are not stored. The Audience page shows a compliance
   check: viewable impressions of the gated ad by the stored age of the player (under-age should always be 0).
 - **Blind Sight needs an age source.** Steam does not share a player's age, so until the game asks for one (an age
-  prompt on first launch), the Amryn bottle stays hidden. For playtests: `ads.SetAge 25_34 US` (not in shipping builds).
+  prompt on first launch), the Amryn bottle stays hidden for players of unknown age. Blind Sight's non-shipping
+  builds assume an adult tester in the US (`-AdsTestAge=18_20 -AdsTestCountry=DE` to try others; `ads.SetAge` in the
+  console). A shipping build needs a real age prompt that calls `SetPlayerProfile`.
 - **Sample data.** `src/sim/personas.ts` gives each simulated account a stable fictional profile and friends.
