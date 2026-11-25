@@ -11,6 +11,7 @@ import { DataQuality } from './pages/DataQuality';
 import { Inventory } from './pages/Inventory';
 import { Assets } from './pages/Assets';
 import { Schedule } from './pages/Schedule';
+import { AdTest } from './pages/AdTest';
 
 export interface Catalog {
   levels: Row[]; placements: Row[]; advertisers: Row[]; campaigns: Row[]; line_items: Row[]; creatives: Row[];
@@ -23,6 +24,7 @@ export const useApp = () => useContext(AppCtx);
 
 const PAGES = [
   { key: 'overview', label: 'Overview', icon: '◧', staff: false, el: Overview },
+  { key: 'adtest', label: 'Amryn and Kato.8', icon: '★', staff: true, el: AdTest },
   { key: 'campaigns', label: 'Campaigns', icon: '◎', staff: false, el: Campaigns },
   { key: 'placements', label: 'Placements', icon: '▦', staff: true, el: Placements },
   { key: 'media', label: 'TV and radio', icon: '◉', staff: true, el: MediaAds },

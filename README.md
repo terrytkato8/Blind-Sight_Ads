@@ -49,6 +49,7 @@ Other commands in `backend/`:
 |---|---|
 | `npm test` | API, ingestion and metric tests (node:test) |
 | `npm run simulate` | Plays 5 sessions against the running server through the real signed, gzipped HTTP path, like the plugin |
+| `npm run simulate:adtest` | Plays 12 sessions of the Unreal ad test build in Blind Sight's maps (Amryn bottle and Kato.8 TV), for a demo of the **Amryn and Kato.8** page |
 | `npm run finalize` | Runs the nightly jobs: close stale exposures, flag invalid traffic, finalize days |
 | `npm run seed -- --days 30 --sessions 400` | Bigger dataset |
 

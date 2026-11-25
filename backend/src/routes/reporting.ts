@@ -112,6 +112,42 @@ export function reportingRoutes(app: FastifyInstance, db: DB) {
     };
   });
 
+  /**
+   * Ad test (Amryn bottle and Kato.8 TV in Blind Sight's maps): what the dashboard's "Ad test" page needs on top of
+   * /v1/reports:query. Interactions and play endings per creative for the range, plus a live feed of the newest events
+   * so a playtest shows up as it happens.
+   */
+  app.get('/v1/reports/ad-test', async (req) => {
+    const u = user(req); requireRole(u, 'admin', 'ops');
+    const q = req.query as Record<string, string>;
+    const from = q.date_from ?? '0000-00-00', to = q.date_to ?? '9999-12-31';
+    const P = ['bs_adtest_wine_bottle_01', 'bs_adtest_tv_01'];
+    const inP = `placement_id IN (${P.map(() => '?').join(',')})`;
+    const notIvt = "session_id NOT IN (SELECT session_id FROM sessions WHERE ivt_flag = 'ivt_general')";
+    const interactions = all(db, `SELECT placement_id, creative_id, subtype AS interaction_type, COUNT(*) AS interactions
+        FROM interactions WHERE day BETWEEN ? AND ? AND ${inP} AND kind = 'interaction' AND deduped = 0 AND ${notIvt}
+        GROUP BY placement_id, creative_id, subtype ORDER BY interactions DESC`, from, to, ...P);
+    const playEnds = all(db, `SELECT creative_id, COALESCE(end_reason, 'playing') AS end_reason, COUNT(*) AS plays, SUM(COALESCE(played_ms, 0)) AS played_ms
+        FROM ad_plays WHERE day BETWEEN ? AND ? AND placement_id = ? AND ${notIvt} GROUP BY creative_id, end_reason`, from, to, 'bs_adtest_tv_01');
+    const sessions = get(db, `SELECT COUNT(DISTINCT session_id) AS sessions, COUNT(DISTINCT build_id) AS builds FROM events_raw WHERE day BETWEEN ? AND ? AND ${inP}`, from, to, ...P)!;
+    const now = Date.now();
+    const recent = get(db, `SELECT COUNT(*) AS n FROM events_raw WHERE server_ts >= ? AND ${inP}`, now - 3_600_000, ...P)!;
+    const feed = all(db, `SELECT event_id, event_type, client_ts, server_ts, level_id, placement_id, creative_id, build_id, session_id, data
+        FROM events_raw WHERE ${inP} ORDER BY server_ts DESC, client_ts DESC, seq DESC LIMIT 25`, ...P).map((e): Record<string, any> => {
+      const d = JSON.parse(String(e.data));
+      const keep = ['interaction_type', 'met_viewability', 'viewable_ms', 'duration_ms', 'audible_ms', 'met_audibility', 'played_ms', 'end_reason',
+        'avg_screen_share_pct', 'avg_distance_m', 'error_code', 'perceived_volume_db', 'engagement_type'];
+      return { ...e, data: Object.fromEntries(keep.filter((k) => d[k] !== undefined && d[k] !== null).map((k) => [k, d[k]])) };
+    });
+    return {
+      interactions, play_ends: playEnds,
+      sessions: Number(sessions.sessions ?? 0),
+      events_last_hour: Number(recent.n ?? 0),
+      last_event_ts: feed[0]?.server_ts ?? null,
+      feed,
+    };
+  });
+
   /** Engineering health: volume, rejects, skew, client performance from heartbeats. */
   app.get('/v1/reports/health', async (req) => {
     const u = user(req); requireRole(u, 'admin', 'ops');

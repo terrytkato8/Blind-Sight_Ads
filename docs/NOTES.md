@@ -71,3 +71,14 @@ region, object storage and a CDN for creatives, SSO instead of static tokens.
 * No transcoding: uploads keep their bytes. Width, height and duration are read in the browser at upload. Production needs a
   transcode step (H.264 web encode, loudness check) before a file can be approved.
 * The browser demo (web-demo/) was removed at Terry's request; the Blind Sight Unreal project is the only game client.
+
+## Amryn and Kato.8 analytics page (2026-11-25)
+
+- Dashboard page **Amryn and Kato.8** (`dashboard/src/pages/AdTest.tsx`, staff only): one card per ad (bottle, SLICE video, YouTube channel),
+  viewable impressions by day, how TV plays ended, a per-map table and a live feed of the newest events. It refreshes every 10 s so a playtest
+  shows up while it runs. The global Format filter is ignored on this page; Level and date range apply.
+- `GET /v1/reports/ad-test` (admin/ops) adds what `/v1/reports:query` cannot: interactions per creative and type, TV play end reasons per
+  creative, session count, events in the last hour, and the newest 25 raw events for the two placements.
+- Blind Sight's maps (L_Slice01-04, L_Dev) are now in the levels table so the Level filter and map names work for Unreal events.
+- `npm run simulate:adtest` plays sample sessions of build bs-adtest-ue-staging-1 in those maps. The TV sends power_on before every play,
+  as the real TV does. Sample sessions are mixed with real ones; reseed (`npm run seed`) for a clean slate before a real playtest.

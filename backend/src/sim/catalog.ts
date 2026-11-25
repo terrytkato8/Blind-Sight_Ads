@@ -20,7 +20,15 @@ export const LEVELS = [
   { level_id: 'L04_Subway', name: 'Subway Platform' },
   { level_id: 'L05_Warehouse', name: 'Warehouse' },
   { level_id: 'L_AdTest', name: 'Ad test room' },
+  // Blind Sight's own maps, where UBSAdSpawnSubsystem places the Amryn bottle and the Kato.8 TV.
+  { level_id: 'L_Slice01', name: 'Slice 01' },
+  { level_id: 'L_Slice02_Blockout', name: 'Slice 02 (blockout)' },
+  { level_id: 'L_Slice03_Blockout', name: 'Slice 03 (blockout)' },
+  { level_id: 'L_Slice04_Blockout', name: 'Slice 04 (blockout)' },
+  { level_id: 'L_Dev', name: 'Dev map' },
 ];
+/** Maps the ad test placements are spawned into, in play order. */
+export const ADTEST_LEVELS = ['L_Slice01', 'L_Slice02_Blockout', 'L_Slice03_Blockout', 'L_Slice04_Blockout', 'L_Dev'];
 
 /** quality = how visible/close the object usually is; drives the simulator's odds. */
 export const PLACEMENTS = [
@@ -43,14 +51,14 @@ export const PLACEMENTS = [
 
 /**
  * The Amryn bottle and the Kato.8 TV. In Blind Sight they are spawned into L_Slice01-04 and L_Dev (UBSAdSpawnSubsystem).
- * Not simulated: everything these placements report comes from a real client.
+ * Live numbers come from the Unreal build; `npm run simulate:adtest` plays sample sessions against them for a demo.
  */
 export const TEST_PLACEMENTS = [
   { placement_id: 'bs_adtest_wine_bottle_01', level_id: 'L_AdTest', name: 'Amryn wine bottle on the table', ad_format: 'placement', surface_type: 'prop',
-    size: [0.085, 0.1], swappable: 0, blocked: [] as string[], allowed: [] as string[] },
+    size: [0.085, 0.1], swappable: 0, quality: 0.7, blocked: [] as string[], allowed: [] as string[] },
   // Only video game advertisers (the Kato.8 Studios campaign) may serve on this TV.
   { placement_id: 'bs_adtest_tv_01', level_id: 'L_AdTest', name: 'Lounge TV', ad_format: 'tv', surface_type: 'screen',
-    size: [1.2, 0.68], swappable: 1, blocked: [] as string[], allowed: ['IAB9-30'] },
+    size: [1.2, 0.68], swappable: 1, quality: 0.85, blocked: [] as string[], allowed: ['IAB9-30'] },
 ];
 
 /** YouTube uploads playlist of the Kato.8 Studios channel @Kato.8Studios (channel UCQYpZ5N4ZIEY_NfczLCI3KQ). */

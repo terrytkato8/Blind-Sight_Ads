@@ -5,7 +5,7 @@
  * Used by the seed script (in-process) and by scripts/simulate-client.ts (over HTTP).
  */
 import { uuidv7, hashPlayerId } from '../lib/ids.js';
-import { PLACEMENTS, STATIC_CREATIVES, ids } from './catalog.js';
+import { ADTEST_LEVELS, PLACEMENTS, STATIC_CREATIVES, TEST_PLACEMENTS, ids } from './catalog.js';
 
 export type Rng = () => number;
 /** Small deterministic PRNG (mulberry32) so seeds are reproducible. */
@@ -47,6 +47,8 @@ export interface SessionOpts {
   notAfter?: number;
   anomaly?: 'stare' | 'click_spam' | null;
   clockOffsetMs?: number;
+  /** 'adtest' plays Blind Sight's own maps with only the Amryn bottle and the Kato.8 TV (the Unreal ad test build). */
+  world?: 'default' | 'adtest';
 }
 
 const LEVEL_ORDER = ['L01_Apartment', 'L02_Street', 'L03_Diner', 'L04_Subway', 'L05_Warehouse'];
@@ -56,6 +58,7 @@ const PLACEMENT_INTERACTIONS: Record<string, [string, number][]> = {
   bs_l02_street_vending_01: [['use', 0.16], ['inspect', 0.04], ['collide', 0.03]],
   bs_l03_diner_coffee_01: [['inspect', 0.07], ['collect', 0.03]],
   bs_l05_warehouse_crate_01: [['inspect', 0.04], ['collide', 0.06]],
+  bs_adtest_wine_bottle_01: [['inspect', 0.3]],
 };
 
 export async function simulateSession(o: SessionOpts): Promise<any[]> {
@@ -90,10 +93,12 @@ export async function simulateSession(o: SessionOpts): Promise<any[]> {
   let anomalyDone = false;
 
   while (t < end - 60_000) {
-    const level = LEVEL_ORDER[levelIdx % LEVEL_ORDER.length];
+    const adtest = o.world === 'adtest';
+    const order = adtest ? ADTEST_LEVELS : LEVEL_ORDER;
+    const level = order[levelIdx % order.length];
     const visitLen = Math.min(between(r, 5, 18) * 60_000, end - t);
     const visitEnd = t + visitLen;
-    const placements = PLACEMENTS.filter((p) => p.level_id === level);
+    const placements: (SimPlacement & { size: readonly number[]; swappable: number })[] = adtest ? TEST_PLACEMENTS : PLACEMENTS.filter((p) => p.level_id === level);
     const env0 = { level_id: level };
 
     // Spawn ad objects.
@@ -145,9 +150,12 @@ export async function simulateSession(o: SessionOpts): Promise<any[]> {
   return events;
 }
 
+/** The fields the simulator reads from a placement (catalog PLACEMENTS or TEST_PLACEMENTS). */
+type SimPlacement = { placement_id: string; ad_format: string; surface_type: string; quality: number };
+
 type Emit = (type: string, t: number, env: Record<string, any>, data?: Record<string, any>) => void;
 
-function simulatePlacementExposures(r: Rng, emit: Emit, env: Record<string, any>, p: (typeof PLACEMENTS)[number], t0: number, t1: number, stare: boolean) {
+function simulatePlacementExposures(r: Rng, emit: Emit, env: Record<string, any>, p: SimPlacement, t0: number, t1: number, stare: boolean) {
   const n = stare ? 1 : 1 + Math.floor(r() * (1 + p.quality * 4));
   for (let i = 0; i < n; i++) {
     if (!stare && !chance(r, 0.35 + p.quality * 0.6)) continue;
@@ -177,7 +185,7 @@ function simulatePlacementExposures(r: Rng, emit: Emit, env: Record<string, any>
   }
 }
 
-function simulateMediaDevice(r: Rng, emit: Emit, env: Record<string, any>, p: (typeof PLACEMENTS)[number], t0: number, t1: number, ads: SlotAd[]) {
+function simulateMediaDevice(r: Rng, emit: Emit, env: Record<string, any>, p: SimPlacement, t0: number, t1: number, ads: SlotAd[]) {
   // Load creatives first.
   const loaded: SlotAd[] = [];
   for (const ad of ads) {
@@ -195,7 +203,8 @@ function simulateMediaDevice(r: Rng, emit: Emit, env: Record<string, any>, p: (t
     const playId = uuidv7(t);
     const dur = ad.duration_ms;
     const playerNear = chance(r, 0.5 + p.quality * 0.45);
-    if (chance(r, 0.1)) emit('ad_interaction', t - 1_500, cenv, { exposure_id: null, ad_play_id: null, interaction_type: 'power_on', input_device: 'mouse_keyboard' });
+    // The Blind Sight TV only plays after a Hider turns it on, so every play starts with power_on.
+    if (p.placement_id === 'bs_adtest_tv_01' || chance(r, 0.1)) emit('ad_interaction', t - 1_500, cenv, { exposure_id: null, ad_play_id: null, interaction_type: 'power_on', input_device: 'mouse_keyboard' });
     emit('ad_play_started', t, cenv, { ad_play_id: playId, creative_duration_ms: dur, ad_request_id: ad.ad_request_id });
     let played = Math.min(dur, t1 - t);
     let endReason = played < dur ? 'level_end' : 'completed';

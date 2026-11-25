@@ -10,6 +10,7 @@
     "start": "tsx src/server.ts",
     "seed": "tsx scripts/seed.ts",
     "simulate": "tsx scripts/simulate-client.ts",
+    "simulate:adtest": "tsx scripts/simulate-client.ts --adtest --sessions 12",
     "finalize": "tsx scripts/finalize.ts",
     "test": "node --import tsx --test --test-reporter=spec test/*.test.ts",
     "typecheck": "tsc --noEmit"

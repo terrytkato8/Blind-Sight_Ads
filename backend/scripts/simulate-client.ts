@@ -4,6 +4,7 @@
  * signed, gzip-compressed POST /v1/events batches of up to 200 events.
  *
  *   npm run simulate -- --url http://localhost:8787 --sessions 20
+ *   npm run simulate:adtest            (Amryn bottle and Kato.8 TV in Blind Sight's maps, Unreal ad test build)
  */
 import { gzipSync } from 'node:zlib';
 import { sign } from '../src/lib/auth.js';
@@ -14,7 +15,8 @@ import { uuidv7 } from '../src/lib/ids.js';
 const args = Object.fromEntries(process.argv.slice(2).join(' ').split('--').filter(Boolean).map((s) => s.trim().split(/\s+/)));
 const BASE = (args.url ?? 'http://localhost:8787').replace(/\/$/, '');
 const N = Number(args.sessions ?? 10);
-const build = BUILDS.find((b) => b.build_id === (args.build ?? 'bs-1.2.1-win64-shipping-4907'))!;
+const adtest = 'adtest' in args;
+const build = BUILDS.find((b) => b.build_id === (args.build ?? (adtest ? 'bs-adtest-ue-staging-1' : 'bs-1.2.1-win64-shipping-4907')))!;
 const rng = mulberry32(Number(args.seed ?? Date.now() % 1e9));
 
 async function call(method: string, path: string, body?: object) {
@@ -39,7 +41,7 @@ for (let i = 0; i < N; i++) {
   const consent = { analytics: true, ad_tracking: rng() < 0.86 };
   const evs = await simulateSession({
     rng, start: now - (20 + rng() * 40) * 60_000, accountId: `steam_live_${Math.floor(rng() * 500)}`, salt: cfg.json.player_id_salt,
-    gameVersion: build.version, buildId: build.build_id, consent, notAfter: now,
+    gameVersion: build.version, buildId: build.build_id, consent, notAfter: now, world: adtest ? 'adtest' : 'default',
     decide: async (slots) => {
       if (!cfg.json.ads_enabled) return {};
       const r = await call('POST', '/v1/ad-requests', { session_id: sessionId, player_id: null, consent, slots });
