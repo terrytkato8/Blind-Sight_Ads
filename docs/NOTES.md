@@ -148,3 +148,17 @@ have a Twitch, Kick or YouTube account linked and went live, and which friends t
   builds assume an adult tester in the US (`-AdsTestAge=18_20 -AdsTestCountry=DE` to try others; `ads.SetAge` in the
   console). A shipping build needs a real age prompt that calls `SetPlayerProfile`.
 - **Sample data.** `src/sim/personas.ts` gives each simulated account a stable fictional profile and friends.
+
+## Player journeys (2026-11-25)
+
+- **Event** `level_started` (level_id; data: from_level_id, load_ms, reason continue/next/retry/back/travel). The plugin
+  sends it on every map load (`FCoreUObjectDelegates::PostLoadMapWithWorld`), so maps without ads still appear in
+  journeys. Sessions recorded before this fall back to `ad_object_spawned` to find map visits.
+- **API** `GET /v1/journeys`: journey map (Sankey: first 5 maps of each session and where sessions end), funnel
+  (consenting players: played, second map, saw an ad, interacted, came back another day), most common paths (first four
+  maps), and per-map stats (time per visit, retries, start and exit share, ads seen and used). With `advertiser_id`, or
+  for an advertiser login, only sessions that saw or heard that advertiser's ads; counts and flow bands under 50 are hidden.
+  `GET /v1/journeys/players/:id` (admin/ops): one player's sessions, map by map, with every ad seen, heard, played or used.
+- **Privacy**: flows count all sessions without identifying anyone; the funnel and single-player timelines use only
+  players who allowed ad tracking. Advertisers never see a single player's journey.
+- The simulator now retries a map 14% of the time and steps back 8%, so journeys are not a straight line.
