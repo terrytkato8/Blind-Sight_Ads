@@ -82,3 +82,18 @@ region, object storage and a CDN for creatives, SSO instead of static tokens.
 - Blind Sight's maps (L_Slice01-04, L_Dev) are now in the levels table so the Level filter and map names work for Unreal events.
 - `npm run simulate:adtest` plays sample sessions of build bs-adtest-ue-staging-1 in those maps. The TV sends power_on before every play,
   as the real TV does. Sample sessions are mixed with real ones; reseed (`npm run seed`) for a clean slate before a real playtest.
+
+## Labels, run tracker and automatic start and end in the game (2026-11-25)
+
+- **Labels**: `labels` table (name, group, color). `assets.tags` holds label names; a tag that has no label yet is created in group
+  "Other". `GET/POST /v1/labels`, `PATCH/DELETE /v1/labels/:id` (rename and delete follow through to every asset). Seeded groups:
+  Campaign, Content, Format, Review. Assets page: label filter in the side panel, chips on cards, label picker in the file details,
+  "Manage labels" table.
+- **Run tracker**: Schedule page shows each ad's booked time in the game (first start to last end of its active schedules), progress,
+  days left and the next automatic change; the asset details show the same for one file.
+- **Automatic in and out of the game**: `/v1/config` placements now carry `shown`, `shown_until` and `next_shown_at` for baked-in
+  (non-swappable) placements, from the schedules that name them, and the config version changes with them. The plugin exposes
+  `UAdsSubsystem::IsPlacementShown` and `OnPlacementShownChanged`, checks the switch times every second, and does not measure a
+  hidden placement. Blind Sight's `ABSAdProp` hides itself (mesh, collision, interaction) outside its run. Swappable placements (TVs)
+  stay; the ad server stops serving their creatives when a schedule ends. Not compiled yet, like the rest of the Unreal code.
+- Known gap: on a dedicated server (no ads plugin there) each client hides the prop itself; the server keeps its collision.

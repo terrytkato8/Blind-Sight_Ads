@@ -249,6 +249,21 @@ function seedCms(db: DB, start: string, end: string) {
     run(db, 'INSERT INTO asset_folders (folder_id, parent_id, name, advertiser_id) VALUES (?,?,?,?)', did('fd_' + key), parent, name, adv);
     return did('fd_' + key);
   };
+  // Label set: groups keep the library sortable (which campaign, what it is, where it runs, review state).
+  const LABELS: [string, string, string, string][] = [
+    ['SLICE launch', 'Campaign', 'blue', 'Kato.8 SLICE video launch run'],
+    ['Amryn launch', 'Campaign', 'green', 'Amryn wine bottle placement, first flight'],
+    ['Game trailer', 'Content', 'orange', 'Video game advertising (IAB9-30)'],
+    ['Alcohol 18+', 'Content', 'red', 'Alcohol brand: adult audiences only'],
+    ['Artwork', 'Content', 'gray', 'Source art: labels, textures, poster frames'],
+    ['TV video', 'Format', 'teal', 'Plays on in-game TVs'],
+    ['3D product', 'Format', 'purple', 'Baked-in product model'],
+    ['Portrait 9:16', 'Format', 'gray', 'Vertical video'],
+    ['Approved', 'Review', 'green', 'Cleared by the studio to run'],
+    ['Needs review', 'Review', 'orange', 'Not cleared yet'],
+  ];
+  for (const [name, group, color, description] of LABELS) run(db, 'INSERT INTO labels (label_id, name, group_name, color, description) VALUES (?,?,?,?,?)', did('lb_' + name), name, group, color, description);
+
   const k8 = folder('kato8', 'Kato.8 Studios', null, A.kato8), k8tv = folder('kato8_tv', 'TV videos', k8, A.kato8);
   const am = folder('amryn', 'Amryn', null, A.amryn), amBottle = folder('amryn_bottle', 'Wine bottle', am, A.amryn);
 
@@ -263,15 +278,15 @@ function seedCms(db: DB, start: string, end: string) {
     return get(db, 'SELECT * FROM assets WHERE asset_id = ?', id)!;
   };
   const slice = file('k8_slice', k8tv, A.kato8, KATO8_SLICE.name, 'kato8/kato8_slice.mp4', 'video/mp4',
-    { width: 360, height: 640, duration_ms: KATO8_SLICE.duration_ms, tags: ['tv', 'portrait'], notes: 'Web encode of 8.13.26_SLICE.mov (H.264, 355 kbps).' });
-  const poster = file('k8_slice_poster', k8tv, A.kato8, 'SLICE video poster frame', 'kato8/kato8_slice_poster.jpg', 'image/jpeg', { width: 360, height: 640, tags: ['poster'] });
+    { width: 360, height: 640, duration_ms: KATO8_SLICE.duration_ms, tags: ['SLICE launch', 'Game trailer', 'TV video', 'Portrait 9:16', 'Approved'], notes: 'Web encode of 8.13.26_SLICE.mov (H.264, 355 kbps).' });
+  const poster = file('k8_slice_poster', k8tv, A.kato8, 'SLICE video poster frame', 'kato8/kato8_slice_poster.jpg', 'image/jpeg', { width: 360, height: 640, tags: ['SLICE launch', 'Artwork'] });
   const glb = file('amryn_glb', amBottle, A.amryn, 'Amryn wine bottle model', 'amryn/Amryn_WineBottle.glb', 'model/gltf-binary',
-    { tags: ['3d', 'prop'], notes: 'Import into Unreal as /Game/Ads/Amryn/SM_Amryn_WineBottle.' });
-  file('amryn_label', amBottle, A.amryn, 'Amryn watercolor label', 'amryn/amryn_label.jpg', 'image/jpeg', { tags: ['label', 'texture'] });
+    { tags: ['Amryn launch', 'Alcohol 18+', '3D product', 'Approved'], notes: 'Import into Unreal as /Game/Ads/Amryn/SM_Amryn_WineBottle.' });
+  file('amryn_label', amBottle, A.amryn, 'Amryn watercolor label', 'amryn/amryn_label.jpg', 'image/jpeg', { tags: ['Amryn launch', 'Artwork', 'Needs review'] });
   const ytId = did('as_k8_youtube');
   run(db, `INSERT INTO assets (asset_id, folder_id, advertiser_id, name, kind, mime, youtube_playlist_id, source_url, tags, uploaded_by)
     VALUES (?,?,?,?,?,?,?,?,?,?)`, ytId, k8tv, A.kato8, KATO8_YOUTUBE.name, 'youtube', 'video/youtube', KATO8_UPLOADS_PLAYLIST,
-    `https://www.youtube.com/playlist?list=${KATO8_UPLOADS_PLAYLIST}`, JSON.stringify(['tv', 'youtube']), 'ops@studio.local');
+    `https://www.youtube.com/playlist?list=${KATO8_UPLOADS_PLAYLIST}`, JSON.stringify(['Game trailer', 'TV video', 'Approved']), 'ops@studio.local');
   const yt = get(db, 'SELECT * FROM assets WHERE asset_id = ?', ytId)!;
 
   // TV creatives made from the assets, in the Kato.8 line item's rotation.

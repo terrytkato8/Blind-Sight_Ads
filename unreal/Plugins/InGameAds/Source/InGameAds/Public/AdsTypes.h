@@ -72,6 +72,11 @@ struct FAdsPlacementRemote
 	EAdFormat Format = EAdFormat::Placement;
 	bool bSwappable = false;
 	FString Status;
+	/** Baked-in placements: whether the run schedule says the object is in the game now (always true for swappable ones). */
+	bool bShown = true;
+	/** Unix ms when a live run ends (0 = no end known) and when the next run starts (0 = none). Lets the game switch on time between config fetches. */
+	int64 ShownUntilMs = 0;
+	int64 NextShownAtMs = 0;
 };
 
 struct FAdsRemoteConfig

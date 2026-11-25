@@ -102,3 +102,22 @@ export function scheduleGate(db: DB, creativeId: string, placementId: string, no
   });
   return live.length ? { ok: true, weight: Math.max(...live.map((s) => s.weight)) } : { ok: false };
 }
+
+/**
+ * Whether the game should show a baked-in (non-swappable) placement now, from the run schedules that name it.
+ * No schedule names the placement: always shown. Otherwise shown only inside a live window; the game hides the
+ * object outside it and switches it on time between config fetches using shown_until / next_shown_at.
+ * Swappable placements are always shown; the ad server picks what plays on them.
+ */
+export function placementShowState(db: DB, placementId: string, swappable: boolean, now = Date.now()) {
+  if (swappable) return { shown: true, shown_until: null as string | null, next_shown_at: null as string | null };
+  const rows = all(db, 'SELECT * FROM schedules').filter((s) => (JSON.parse(s.placement_ids || '[]') as string[]).includes(placementId));
+  if (!rows.length) return { shown: true, shown_until: null, next_shown_at: null };
+  const live = rows.filter((s) => scheduleState(s, now) === 'live' && inDaypart(s.daypart ? JSON.parse(s.daypart) : null, now));
+  const upcoming = rows.filter((s) => scheduleState(s, now) === 'scheduled').map((s) => String(s.start_at)).sort();
+  return {
+    shown: live.length > 0,
+    shown_until: live.length ? live.map((s) => String(s.end_at)).sort().at(-1)! : null,
+    next_shown_at: upcoming[0] ?? null,
+  };
+}

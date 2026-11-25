@@ -23,6 +23,8 @@ export function Schedule() {
   const [editing, setEditing] = useState<Row | null>(null);
   const schedules = useAsync(() => api<{ now: string; items: Row[] }>('/v1/schedules'), []);
   const cat = useAsync(() => api<Row>('/v1/catalog'), []);
+  const assets = useAsync(() => api<{ items: Row[] }>('/v1/assets'), []);
+  const labels = useAsync(() => api<{ items: Row[] }>('/v1/labels'), []);
   const creatives: Row[] = cat.data?.creatives ?? catalog.creatives;
 
   const now = schedules.data ? Date.parse(schedules.data.now) : Date.now();
@@ -50,8 +52,10 @@ export function Schedule() {
       <div className="notice">
         A creative with a run schedule is served only between its start and end, on the placements it names, and in its time of day if one is set.
         Weight sets how often it plays against the other creatives in rotation. Creatives without a schedule follow their campaign's flight.
-        Baked-in props (like the Amryn bottle) are always in the build; their schedule records how long the placement is sold for.
+        Everything switches automatically on these dates: TV and radio ads stop being served, and baked-in props (like the Amryn bottle)
+        appear in the game at the start and disappear at the end, with no new build.
       </div>
+      <RunTracker items={schedules.data?.items ?? []} now={now} assets={assets.data?.items ?? []} labels={labels.data?.items ?? []} />
       <Card title="What runs where" sub={`${live.length} live now · today is ${day(new Date(now).toISOString())} (UTC)`}
         actions={<div className="seg" role="group" aria-label="Timeline length">{[30, 60, 90].map((d) => <button key={d} aria-pressed={windowDays === d} onClick={() => setWindowDays(d)}>{d}d</button>)}</div>}>
         {schedules.data ? (rows.length ? (
@@ -177,6 +181,47 @@ function ScheduleForm({ editing, creatives, onDone, onCancel }: { editing: Row |
           {err && <span className="error">{err}</span>}
         </div>
       </form>
+    </Card>
+  );
+}
+
+/**
+ * One row per ad: when it goes into the game, when it comes out, how long that is, how far along it is,
+ * and what happens next. Paused schedules are left out of the dates (they do not run).
+ */
+function RunTracker({ items, now, assets, labels }: { items: Row[]; now: number; assets: Row[]; labels: Row[] }) {
+  const { catalog } = useApp();
+  const colorOf = new Map(labels.map((l) => [String(l.name).toLowerCase(), l.color]));
+  const labelsByAsset = new Map(assets.map((a) => [a.asset_id, (a.tags ?? []) as string[]]));
+  const by = new Map<string, Row[]>();
+  for (const s of items) by.set(s.creative_id, [...(by.get(s.creative_id) ?? []), s]);
+  const rows: Row[] = [...by.values()].map((list) => {
+    const active = list.filter((s) => s.status !== 'paused');
+    const start = active.length ? Math.min(...active.map((s) => Date.parse(s.start_at))) : null;
+    const end = active.length ? Math.max(...active.map((s) => Date.parse(s.end_at))) : null;
+    const placements = [...new Set(list.flatMap((s) => s.placement_ids as string[]))];
+    const baked = placements.some((p) => catalog.placement(p)?.swappable === 0 || catalog.placement(p)?.swappable === false);
+    const state = start == null ? 'paused' : now < start ? 'scheduled' : now >= end! ? 'ended' : 'live';
+    const nextOn = active.map((s) => Date.parse(s.start_at)).filter((t) => t > now).sort((a, b) => a - b)[0];
+    const next = state === 'live' ? { what: baked ? 'Removed from the game' : 'Stops playing', at: end! }
+      : nextOn ? { what: baked ? 'Appears in the game' : 'Starts playing', at: nextOn } : null;
+    return { creative_id: list[0].creative_id, name: list[0].creative_name, asset_id: list[0].asset_id, advertiser_id: list[0].advertiser_id,
+      placements, baked, start, end, days: start != null ? Math.round((end! - start) / DAY) : 0, state, next,
+      progress: start != null ? Math.min(1, Math.max(0, (now - start) / (end! - start))) : 0 };
+  });
+  const left = (r: Row) => r.state === 'live' ? `${Math.ceil((r.end - now) / DAY)} days left` : r.state === 'scheduled' ? `Starts in ${Math.ceil((r.start - now) / DAY)} days` : r.state === 'ended' ? 'Finished' : 'Paused';
+  return (
+    <Card title="Run tracker" sub="How long each ad is booked to be in the game, and the next automatic change">
+      <DataTable rows={rows} initialSort={{ key: 'end', dir: 'asc' }} empty="No ad has a run schedule yet." columns={[
+        { key: 'name', label: 'Ad', render: (r) => <div><div className="cell-main">{r.name}</div>
+          <div className="cell-sub">{catalog.advertiser(r.advertiser_id)?.name ?? ''} · {r.placements.map((p: string) => catalog.placement(p)?.name ?? p).join(', ') || 'Any placement'}</div>
+          {(labelsByAsset.get(r.asset_id) ?? []).length > 0 && <div className="label-wrap" style={{ marginTop: 4 }}>{labelsByAsset.get(r.asset_id)!.map((t) => <span key={t} className="label-chip" data-color={colorOf.get(t.toLowerCase()) ?? 'gray'}><span className="label-dot" aria-hidden />{t}</span>)}</div>}</div> },
+        { key: 'start', label: 'In the game', render: (r) => r.start != null ? `${day(new Date(r.start).toISOString())} to ${day(new Date(r.end).toISOString())}` : '–' },
+        { key: 'days', label: 'Length', num: true, render: (r) => `${r.days} days` },
+        { key: 'progress', label: 'Progress', render: (r) => <div style={{ minWidth: 150 }}><div className="tracker-bar" data-state={r.state} role="progressbar" aria-label={`${r.name} run progress`} aria-valuenow={Math.round(r.progress * 100)} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${r.progress * 100}%` }} /></div><div className="cell-sub" style={{ marginTop: 4 }}>{left(r)}</div></div> },
+        { key: 'state', label: 'State', render: (r) => <StatusBadge status={r.state} /> },
+        { key: 'next', label: 'Next automatic change', sortValue: (r) => r.next?.at ?? Infinity, render: (r) => r.next ? <div><div className="cell-main">{r.next.what}</div><div className="cell-sub">{day(new Date(r.next.at).toISOString())}</div></div> : <span className="muted">None</span> },
+      ]} />
     </Card>
   );
 }

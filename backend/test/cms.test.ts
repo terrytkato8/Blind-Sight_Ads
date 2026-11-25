@@ -4,7 +4,7 @@ import { freshDb } from './helpers.js';
 import { buildApp } from '../src/app.js';
 import { decide } from '../src/lib/decision.js';
 import { ids, DEV_TOKENS, GAME_ID, BUILDS, KATO8_SLICE, KATO8_YOUTUBE } from '../src/sim/catalog.js';
-import { youtubePlaylist, inDaypart, scheduleGate } from '../src/lib/assets.js';
+import { youtubePlaylist, inDaypart, scheduleGate, placementShowState } from '../src/lib/assets.js';
 import { all, run } from '../src/db.js';
 
 const admin = { authorization: `Bearer ${DEV_TOKENS.admin}` };
@@ -95,4 +95,51 @@ test('cms: dayparts are UTC and may wrap midnight', () => {
   assert.equal(inDaypart({ from: '22:00', to: '02:00' }, at(1)), true);
   assert.equal(inDaypart({ from: '22:00', to: '02:00' }, at(12)), false);
   assert.equal(inDaypart({ days: [0, 6] }, at(12)), false);
+});
+
+test('cms: baked-in placements are shown only inside their run schedule, with switch times for the game', async () => {
+  const db = freshDb();
+  const now = Date.now();
+  const bottle = 'bs_adtest_wine_bottle_01';
+  assert.equal(placementShowState(db, bottle, false, now).shown, true);
+  assert.ok(placementShowState(db, bottle, false, now).shown_until);
+  // Swappable placements are never hidden; the ad server decides what plays.
+  assert.equal(placementShowState(db, 'bs_adtest_tv_01', true, now).shown, true);
+  // Pause the current run and book a later one: hidden now, back on at the new start.
+  run(db, `UPDATE schedules SET status = 'paused' WHERE placement_ids LIKE ?`, `%${bottle}%`);
+  const cr = all(db, `SELECT creative_id FROM schedules WHERE placement_ids LIKE ?`, `%${bottle}%`)[0].creative_id;
+  const start = new Date(now + 3 * DAY).toISOString();
+  run(db, `INSERT INTO schedules (schedule_id, creative_id, placement_ids, start_at, end_at) VALUES (?,?,?,?,?)`, 'later', cr, JSON.stringify([bottle]), start, new Date(now + 10 * DAY).toISOString());
+  const st = placementShowState(db, bottle, false, now);
+  assert.equal(st.shown, false);
+  assert.equal(st.next_shown_at, start);
+  assert.equal(placementShowState(db, bottle, false, now + 4 * DAY).shown, true);
+  assert.equal(placementShowState(db, bottle, false, now + 11 * DAY).shown, false);
+  // A placement no schedule names is always shown.
+  assert.equal(placementShowState(db, 'bs_l01_apartment_can_01', false, now).shown, true);
+});
+
+test('cms: labels are managed, auto-created from tags, renamed and removed across assets', async () => {
+  const db = freshDb();
+  const app = await buildApp(db);
+  const labels = (await app.inject({ url: '/v1/labels', headers: admin })).json().items;
+  const approved = labels.find((l: any) => l.name === 'Approved');
+  assert.equal(approved.group_name, 'Review');
+  assert.equal(approved.asset_count, 3);
+  const assets = (await app.inject({ url: '/v1/assets', headers: admin })).json().items;
+  const slice = assets.find((a: any) => a.name === KATO8_SLICE.name);
+  // A new tag on an asset becomes a label (group Other); case-insensitive names are not duplicated.
+  const up = await app.inject({ method: 'PATCH', url: `/v1/assets/${slice.asset_id}`, headers: admin, payload: { tags: [...slice.tags, 'Holiday cut', 'approved'] } });
+  assert.deepEqual(up.json().tags.filter((t: string) => /holiday|approved/i.test(t)), ['Approved', 'Holiday cut']);
+  const all2 = (await app.inject({ url: '/v1/labels', headers: admin })).json().items;
+  const holiday = all2.find((l: any) => l.name === 'Holiday cut');
+  assert.equal(holiday.group_name, 'Other');
+  // Rename follows through to assets; delete removes it from them.
+  await app.inject({ method: 'PATCH', url: `/v1/labels/${holiday.label_id}`, headers: admin, payload: { name: 'Holiday edit', group_name: 'Campaign', color: 'red' } });
+  const after = (await app.inject({ url: `/v1/assets/${slice.asset_id}`, headers: admin })).json();
+  assert.ok(after.tags.includes('Holiday edit'));
+  assert.equal((await app.inject({ method: 'DELETE', url: `/v1/labels/${holiday.label_id}`, headers: admin })).statusCode, 204);
+  assert.ok(!(await app.inject({ url: `/v1/assets/${slice.asset_id}`, headers: admin })).json().tags.includes('Holiday edit'));
+  assert.equal((await app.inject({ method: 'POST', url: '/v1/labels', headers: lumen, payload: { name: 'x' } })).statusCode, 403);
+  assert.equal((await app.inject({ method: 'POST', url: '/v1/labels', headers: admin, payload: { name: 'x', color: 'pink' } })).statusCode, 400);
 });

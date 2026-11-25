@@ -13,6 +13,9 @@ class FAdsHttpClient;
 class FAdsCreativeCache;
 class APlayerController;
 
+/** A baked-in placement was switched on or off by its run schedule (start and end dates in the ads console). */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FAdsPlacementShownChanged, FName, PlacementId, bool, bShown);
+
 /**
  * Owns the ad session for the whole game instance (survives level loads): remote config,
  * placement registry, the 100 ms sampling pass, exposure state machines, the event queue
@@ -62,6 +65,19 @@ public:
 	bool AreAdsEnabled() const;
 
 	/**
+	 * Whether a placement's object should be in the game right now, from its run schedule in the ads console.
+	 * True for swappable placements, for placements no schedule names, and before the first config arrives
+	 * (so a baked-in ad never pops out because the network is slow). Evaluated against the schedule's own
+	 * start and end times, so the switch happens on time even between config fetches.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Ads")
+	bool IsPlacementShown(FName PlacementId) const;
+
+	/** Fires when a placement starts or stops being shown. Actors that carry a baked-in ad hide or show themselves on it. */
+	UPROPERTY(BlueprintAssignable, Category = "Ads")
+	FAdsPlacementShownChanged OnPlacementShownChanged;
+
+	/**
 	 * Games that limit what the player can see (Blind Sight's Hunter) return the share of an ad the player
 	 * can actually perceive, 0..1. It multiplies the unoccluded share of every sample. Unset = 1.
 	 */
@@ -84,6 +100,11 @@ public:
 	int32 NumRegistered() const { return Placements.Num(); }
 
 private:
+	/** Compares IsPlacementShown with the last broadcast state and fires OnPlacementShownChanged for changes. */
+	void CheckShownChanges();
+	TMap<FString, bool> LastShown;
+	double ShownCheckAccum = 0;
+
 	bool Tick(float DeltaTime);
 	void SampleAll(float DtSeconds);
 	void SampleAudio(UAdPlacementComponent* C, const APlayerController& PC, int32 DtMs, int64 Now, bool bTimeCounts);

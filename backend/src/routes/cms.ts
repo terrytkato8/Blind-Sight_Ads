@@ -20,6 +20,32 @@ const bad = (message: string, statusCode = 400, code = 'bad_request') => Object.
 const audit = (db: DB, u: ConsoleUser, entity: string, id: string, action: string, diff: unknown) =>
   run(db, 'INSERT INTO audit_log (user_id, entity, entity_id, action, diff) VALUES (?,?,?,?,?)', u.user_id, entity, id, action, JSON.stringify(diff));
 
+export const LABEL_COLORS = ['blue', 'orange', 'green', 'purple', 'teal', 'red', 'gray'];
+
+/** Trims and dedupes label names, and creates any label that does not exist yet (group "Other"). Returns the names as stored. */
+export function ensureLabels(db: DB, names: unknown[]): string[] {
+  const out: string[] = [];
+  for (const raw of names) {
+    const n = String(raw ?? '').trim().slice(0, 40);
+    if (!n) continue;
+    const existing = get(db, 'SELECT name FROM labels WHERE name = ?', n);
+    if (!existing) run(db, 'INSERT INTO labels (label_id, name) VALUES (?,?)', uuidv7(), n);
+    const name = existing ? String(existing.name) : n;
+    if (!out.some((o) => o.toLowerCase() === name.toLowerCase())) out.push(name);
+  }
+  return out;
+}
+
+/** Renames (or with null removes) a label on every asset that carries it. */
+function retag(db: DB, from: string, to: string | null) {
+  for (const a of all(db, 'SELECT asset_id, tags FROM assets WHERE tags LIKE ?', `%${from}%`)) {
+    const tags = (JSON.parse(String(a.tags || '[]')) as string[]);
+    if (!tags.some((t) => t.toLowerCase() === from.toLowerCase())) continue;
+    const next = tags.flatMap((t) => (t.toLowerCase() === from.toLowerCase() ? (to ? [to] : []) : [t]));
+    run(db, 'UPDATE assets SET tags = ? WHERE asset_id = ?', JSON.stringify([...new Set(next)]), a.asset_id);
+  }
+}
+
 function decodeAsset(a: Row) { return { ...a, tags: JSON.parse(a.tags || '[]'), url: a.storage_key ? `/cdn/c/${a.storage_key}` : a.source_url ?? null }; }
 function decodeSchedule(s: Row, now = Date.now()): Row {
   return { ...s, placement_ids: JSON.parse(s.placement_ids || '[]'), daypart: s.daypart ? JSON.parse(s.daypart) : null, state: scheduleState(s, now),
@@ -120,7 +146,7 @@ export function cmsRoutes(app: FastifyInstance, db: DB) {
     run(db, `INSERT INTO assets (asset_id, folder_id, advertiser_id, name, kind, mime, bytes, sha256, storage_key, width, height, duration_ms, tags, notes, uploaded_by)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, folder?.folder_id ?? null, q.advertiser_id ?? folder?.advertiser_id ?? null, name, kindOf(mime), mime,
       stored.bytes, stored.sha256, stored.storage_key, int(q.width), int(q.height), int(q.duration_ms),
-      JSON.stringify(String(q.tags ?? '').split(',').map((t) => t.trim()).filter(Boolean)), q.notes ?? null, u.email);
+      JSON.stringify(ensureLabels(db, String(q.tags ?? '').split(','))), q.notes ?? null, u.email);
     audit(db, u, 'assets', id, 'upload', { name, mime, bytes: stored.bytes, sha256: stored.sha256 });
     return reply.status(201).send(decodeAsset(get(db, 'SELECT * FROM assets WHERE asset_id = ?', id)!));
   });
@@ -134,7 +160,7 @@ export function cmsRoutes(app: FastifyInstance, db: DB) {
     const id = uuidv7();
     run(db, `INSERT INTO assets (asset_id, folder_id, advertiser_id, name, kind, mime, youtube_playlist_id, source_url, tags, notes, uploaded_by)
       VALUES (?,?,?,?,?,?,?,?,?,?,?)`, id, folder?.folder_id ?? null, b.advertiser_id ?? folder?.advertiser_id ?? null, String(b.name ?? 'YouTube playlist').trim(),
-      'youtube', 'video/youtube', playlist, `https://www.youtube.com/playlist?list=${playlist}`, JSON.stringify(b.tags ?? []), b.notes ?? null, u.email);
+      'youtube', 'video/youtube', playlist, `https://www.youtube.com/playlist?list=${playlist}`, JSON.stringify(ensureLabels(db, Array.isArray(b.tags) ? b.tags : [])), b.notes ?? null, u.email);
     audit(db, u, 'assets', id, 'link', { playlist });
     return reply.status(201).send(decodeAsset(get(db, 'SELECT * FROM assets WHERE asset_id = ?', id)!));
   });
@@ -145,7 +171,7 @@ export function cmsRoutes(app: FastifyInstance, db: DB) {
     if (!before) return reply.status(404).send({ error: { code: 'not_found', message: 'asset not found', request_id: req.id } });
     const set: Row = {};
     for (const k of ['name', 'folder_id', 'advertiser_id', 'notes', 'status']) if (k in b) set[k] = b[k];
-    if ('tags' in b) set.tags = JSON.stringify(Array.isArray(b.tags) ? b.tags : []);
+    if ('tags' in b) set.tags = JSON.stringify(ensureLabels(db, Array.isArray(b.tags) ? b.tags : []));
     if (set.status && !['active', 'archived'].includes(set.status)) throw bad('status is active or archived');
     if (set.folder_id && !get(db, 'SELECT 1 FROM asset_folders WHERE folder_id = ?', set.folder_id)) throw bad('folder not found');
     if (Object.keys(set).length) run(db, `UPDATE assets SET ${Object.keys(set).map((k) => `${k} = ?`).join(', ')} WHERE asset_id = ?`, ...Object.values(set), id);
@@ -172,6 +198,58 @@ export function cmsRoutes(app: FastifyInstance, db: DB) {
     });
     audit(db, u, 'creatives', crId, 'create_from_asset', { asset_id: id, line_item_id: li?.line_item_id ?? null });
     return reply.status(201).send({ ...get(db, 'SELECT * FROM creatives WHERE creative_id = ?', crId), renditions: [renditionFromAsset(a)] });
+  });
+
+  // ── labels ──
+  app.get('/v1/labels', async (req) => {
+    const u = user(req), adv = scopeAdv(u);
+    const assets = all(db, `SELECT tags FROM assets WHERE status = 'active'${adv ? ' AND advertiser_id = ?' : ''}`, ...(adv ? [adv] : []));
+    const count = new Map<string, number>();
+    for (const a of assets) for (const t of JSON.parse(String(a.tags || '[]')) as string[]) count.set(t.toLowerCase(), (count.get(t.toLowerCase()) ?? 0) + 1);
+    const items = all(db, 'SELECT * FROM labels ORDER BY group_name, name').map((l) => ({ ...l, asset_count: count.get(String(l.name).toLowerCase()) ?? 0 }));
+    return { items: adv ? items.filter((l) => l.asset_count > 0) : items, colors: LABEL_COLORS };
+  });
+  app.post('/v1/labels', async (req, reply) => {
+    const u = staff(req), b = (req.body ?? {}) as Row;
+    const name = String(b.name ?? '').trim();
+    if (!name || name.length > 40) throw bad('name is 1 to 40 characters');
+    if (get(db, 'SELECT 1 FROM labels WHERE name = ?', name)) throw bad('a label with this name exists');
+    if (b.color && !LABEL_COLORS.includes(b.color)) throw bad(`color is one of ${LABEL_COLORS.join(', ')}`);
+    const id = uuidv7();
+    run(db, 'INSERT INTO labels (label_id, name, group_name, color, description) VALUES (?,?,?,?,?)', id, name, String(b.group_name || 'Other').trim(), b.color ?? 'gray', b.description ?? null);
+    audit(db, u, 'labels', id, 'create', b);
+    return reply.status(201).send({ ...get(db, 'SELECT * FROM labels WHERE label_id = ?', id), asset_count: 0 });
+  });
+  app.patch('/v1/labels/:id', async (req, reply) => {
+    const u = staff(req), id = (req.params as any).id, b = (req.body ?? {}) as Row;
+    const before = get(db, 'SELECT * FROM labels WHERE label_id = ?', id);
+    if (!before) return reply.status(404).send({ error: { code: 'not_found', message: 'label not found', request_id: req.id } });
+    const set: Row = {};
+    if ('name' in b) {
+      const name = String(b.name ?? '').trim();
+      if (!name || name.length > 40) throw bad('name is 1 to 40 characters');
+      const clash = get(db, 'SELECT label_id FROM labels WHERE name = ?', name);
+      if (clash && clash.label_id !== id) throw bad('a label with this name exists');
+      set.name = name;
+    }
+    if ('group_name' in b) set.group_name = String(b.group_name || 'Other').trim();
+    if ('color' in b) { if (!LABEL_COLORS.includes(b.color)) throw bad(`color is one of ${LABEL_COLORS.join(', ')}`); set.color = b.color; }
+    if ('description' in b) set.description = b.description ?? null;
+    tx(db, () => {
+      if (Object.keys(set).length) run(db, `UPDATE labels SET ${Object.keys(set).map((k) => `${k} = ?`).join(', ')} WHERE label_id = ?`, ...Object.values(set), id);
+      if (set.name && set.name !== before.name) retag(db, String(before.name), set.name);
+    });
+    audit(db, u, 'labels', id, 'update', { before, after: set });
+    return get(db, 'SELECT * FROM labels WHERE label_id = ?', id);
+  });
+  app.delete('/v1/labels/:id', async (req, reply) => {
+    const u = staff(req), id = (req.params as any).id;
+    const l = get(db, 'SELECT * FROM labels WHERE label_id = ?', id);
+    if (!l) return reply.status(404).send({ error: { code: 'not_found', message: 'label not found', request_id: req.id } });
+    retag(db, String(l.name), null);
+    run(db, 'DELETE FROM labels WHERE label_id = ?', id);
+    audit(db, u, 'labels', id, 'delete', l);
+    return reply.status(204).send();
   });
 
   // ── schedules ──

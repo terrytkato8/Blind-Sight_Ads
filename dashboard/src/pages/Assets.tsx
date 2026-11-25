@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { useApp } from '../App';
 import { api, uploadFile, type Row } from '../api';
-import { Card, Loading, StatusBadge, formatLabel, useAsync } from '../components/ui';
+import { Card, DataTable, Loading, StatusBadge, formatLabel, useAsync } from '../components/ui';
 
 const KIND_LABEL: Record<string, string> = { video: 'Video', image: 'Image', audio: 'Audio', '3d': '3D model', youtube: 'YouTube playlist', other: 'Other' };
 const KIND_ICON: Record<string, string> = { video: '▶', image: '▣', audio: '♪', '3d': '◆', youtube: '▶', other: '•' };
@@ -32,6 +32,20 @@ function probe(file: File, mime: string): Promise<{ width?: number; height?: num
     } else resolve(done({}));
   });
 }
+
+/** A label: colored dot + name. The name always carries the meaning; color only helps scanning. */
+export function LabelChip({ name, color, count, active, onClick }: { name: string; color?: string; count?: number; active?: boolean; onClick?: () => void }) {
+  const inner = <><span className="label-dot" aria-hidden />{name}{count != null && <span className="label-count">{count}</span>}</>;
+  return onClick
+    ? <button type="button" className="label-chip" data-color={color ?? 'gray'} aria-pressed={!!active} onClick={onClick}>{inner}</button>
+    : <span className="label-chip" data-color={color ?? 'gray'}>{inner}</span>;
+}
+
+const groupLabels = (labels: Row[]) => {
+  const g = new Map<string, Row[]>();
+  for (const l of labels) g.set(l.group_name, [...(g.get(l.group_name) ?? []), l]);
+  return [...g.entries()];
+};
 
 function RunState({ a }: { a: Row }) {
   if (a.run_state === 'live') return <span className="badge"><span style={{ color: 'var(--good)' }} aria-hidden>●</span>Live{a.live_until ? ` until ${day(a.live_until)}` : ''}</span>;
@@ -64,12 +78,18 @@ export function Assets() {
   const [linking, setLinking] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
+  const [labelFilter, setLabelFilter] = useState<string[]>([]);
+  const [managing, setManaging] = useState(false);
   const folders = useAsync(() => api<{ items: Row[] }>('/v1/asset-folders'), []);
+  const labels = useAsync(() => api<{ items: Row[]; colors: string[] }>('/v1/labels'), []);
+  const labelColor = useMemo(() => new Map((labels.data?.items ?? []).map((l) => [String(l.name).toLowerCase(), l.color])), [labels.data]);
   const assets = useAsync(() => {
     const qs = new URLSearchParams({ ...(folder ? { folder_id: folder } : {}), ...(q ? { q } : {}), ...(kind ? { kind } : {}), status: showArchived ? 'archived' : 'active' });
     return api<{ items: Row[] }>(`/v1/assets?${qs}`);
   }, [folder, q, kind, showArchived]);
   const sel = assets.data?.items.find((a) => a.asset_id === selected);
+  const has = (a: Row, n: string) => (a.tags ?? []).some((t: string) => t.toLowerCase() === n.toLowerCase());
+  const shown = (assets.data?.items ?? []).filter((a) => labelFilter.every((n) => has(a, n)));
 
   const tree = useMemo(() => {
     const rows = folders.data?.items ?? [];
@@ -81,7 +101,7 @@ export function Assets() {
 
   const run = async (label: string, fn: () => Promise<unknown>) => {
     setBusy(label); setError(null);
-    try { await fn(); assets.reload(); folders.reload(); } catch (e: any) { setError(e.message); } finally { setBusy(null); }
+    try { await fn(); assets.reload(); folders.reload(); labels.reload(); } catch (e: any) { setError(e.message); } finally { setBusy(null); }
   };
 
   const upload = (files: FileList | null) => files && run(`Uploading ${files.length} file${files.length > 1 ? 's' : ''}…`, async () => {
@@ -113,6 +133,22 @@ export function Assets() {
         </div>
         {staff && <button className="btn btn-sm" style={{ marginTop: 10, width: '100%' }} onClick={newFolder}>+ New {folder ? 'subfolder' : 'folder'}</button>}
         <label className="toggle" style={{ marginTop: 12, fontSize: 12 }}><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> Show archived</label>
+
+        <div className="label-side">
+          <div className="label-side-head"><h3 className="detail-h" style={{ margin: 0 }}>Labels</h3>
+            {labelFilter.length > 0 && <button className="btn btn-sm" onClick={() => setLabelFilter([])}>Clear</button>}
+          </div>
+          {groupLabels(labels.data?.items ?? []).map(([group, ls]) => (
+            <div key={group} className="label-group">
+              <div className="label-group-name">{group}</div>
+              <div className="label-wrap">
+                {ls.map((l) => <LabelChip key={l.label_id} name={l.name} color={l.color} count={l.asset_count} active={labelFilter.includes(l.name)}
+                  onClick={() => setLabelFilter((f) => (f.includes(l.name) ? f.filter((x) => x !== l.name) : [...f, l.name]))} />)}
+              </div>
+            </div>
+          ))}
+          {staff && <button className="btn btn-sm" style={{ marginTop: 10, width: '100%' }} onClick={() => setManaging((v) => !v)}>{managing ? 'Done managing labels' : 'Manage labels'}</button>}
+        </div>
       </Card>
 
       <div style={{ minWidth: 0 }}>
@@ -127,6 +163,8 @@ export function Assets() {
             <button className="btn" onClick={() => setLinking((v) => !v)}>Add YouTube playlist</button>
           </>}
         </div>
+        {managing && labels.data && <LabelManager labels={labels.data.items} colors={labels.data.colors} onChange={() => { labels.reload(); assets.reload(); }} />}
+        {labelFilter.length > 0 && <div className="notice">Showing files labelled {labelFilter.map((n, i) => <span key={n}>{i ? ' and ' : ''}<b>{n}</b></span>)}.</div>}
         {linking && <LinkYouTube folder={folder} onDone={() => { setLinking(false); assets.reload(); folders.reload(); }} />}
         {busy && <div className="notice">{busy}</div>}
         {error && <div className="notice error">{error}</div>}
@@ -135,21 +173,25 @@ export function Assets() {
           Drop videos, images, audio or .glb models here to file them in <b>{tree.find((t) => t.f.folder_id === folder)?.f.name ?? 'All files'}</b>. Files are stored once by content hash; a duplicate is recognised and not stored twice.
         </div>}
 
-        {assets.data ? (assets.data.items.length ? (
+        {assets.data ? (shown.length ? (
           <div className="asset-grid">
-            {assets.data.items.map((a) => (
+            {shown.map((a) => (
               <button key={a.asset_id} className="asset-card" aria-pressed={selected === a.asset_id} onClick={() => setSelected(a.asset_id === selected ? null : a.asset_id)}>
                 <Preview a={a} />
                 <div className="asset-name" title={a.name}>{a.name}</div>
                 <div className="cell-sub">{KIND_LABEL[a.kind]}{a.width ? ` · ${a.width}×${a.height}` : ''}{a.duration_ms ? ` · ${duration(a.duration_ms)}` : ''}{a.bytes ? ` · ${bytes(a.bytes)}` : ''}</div>
                 <div style={{ marginTop: 6 }}><RunState a={a} /></div>
+                {(a.tags ?? []).length > 0 && <div className="label-wrap" style={{ marginTop: 8 }}>
+                  {(a.tags as string[]).slice(0, 3).map((t) => <LabelChip key={t} name={t} color={labelColor.get(t.toLowerCase())} />)}
+                  {a.tags.length > 3 && <span className="cell-sub">+{a.tags.length - 3}</span>}
+                </div>}
               </button>
             ))}
           </div>
         ) : <div className="loading">No files here yet.</div>) : <Loading error={assets.error} />}
       </div>
 
-      {sel && <AssetDetail key={sel.asset_id} a={sel} folders={tree.map((t) => t.f)} staff={staff} onChange={() => { assets.reload(); folders.reload(); }} onClose={() => setSelected(null)} lineItems={catalog.line_items} />}
+      {sel && <AssetDetail key={sel.asset_id} a={sel} folders={tree.map((t) => t.f)} staff={staff} onChange={() => { assets.reload(); folders.reload(); labels.reload(); }} onClose={() => setSelected(null)} lineItems={catalog.line_items} labels={labels.data?.items ?? []} />}
     </div>
   );
 }
@@ -170,8 +212,11 @@ function LinkYouTube({ folder, onDone }: { folder: string; onDone: () => void })
   );
 }
 
-function AssetDetail({ a, folders, staff, lineItems, onChange, onClose }: { a: Row; folders: Row[]; staff: boolean; lineItems: Row[]; onChange: () => void; onClose: () => void }) {
-  const [form, setForm] = useState({ name: a.name, folder_id: a.folder_id ?? '', tags: (a.tags ?? []).join(', '), notes: a.notes ?? '' });
+function AssetDetail({ a, folders, staff, lineItems, labels, onChange, onClose }: { a: Row; folders: Row[]; staff: boolean; lineItems: Row[]; labels: Row[]; onChange: () => void; onClose: () => void }) {
+  const [form, setForm] = useState({ name: a.name, folder_id: a.folder_id ?? '', tags: [...(a.tags ?? [])] as string[], notes: a.notes ?? '' });
+  const [newLabel, setNewLabel] = useState('');
+  const toggleTag = (n: string) => setForm((f) => ({ ...f, tags: f.tags.some((t) => t.toLowerCase() === n.toLowerCase()) ? f.tags.filter((t) => t.toLowerCase() !== n.toLowerCase()) : [...f.tags, n] }));
+  const colorOf = (n: string) => labels.find((l) => String(l.name).toLowerCase() === n.toLowerCase())?.color;
   const [li, setLi] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
   const schedules = useAsync(() => (a.creatives.length ? Promise.all(a.creatives.map((c: Row) => api<{ items: Row[] }>(`/v1/schedules?creative_id=${c.creative_id}`))).then((r) => r.flatMap((x) => x.items)) : Promise.resolve([])), [a.asset_id, a.schedule_count]);
@@ -191,12 +236,28 @@ function AssetDetail({ a, folders, staff, lineItems, onChange, onClose }: { a: R
         {a.source_url && <><dt>Source</dt><dd><a href={a.source_url} target="_blank" rel="noreferrer">YouTube playlist</a></dd></>}
         <dt>Filed</dt><dd>{day(a.uploaded_at)} by {a.uploaded_by ?? 'unknown'}</dd>
         <dt>Runs</dt><dd><RunState a={a} /></dd>
+        {!staff && (a.tags ?? []).length > 0 && <><dt>Labels</dt><dd><div className="label-wrap">{(a.tags as string[]).map((t) => <LabelChip key={t} name={t} color={colorOf(t)} />)}</div></dd></>}
       </dl>
+      {schedules.data && schedules.data.length > 0 && <RunTrack schedules={schedules.data} />}
 
-      {staff && <form className="detail-form" onSubmit={(e) => { e.preventDefault(); save({ name: form.name, folder_id: form.folder_id || null, notes: form.notes, tags: form.tags.split(',').map((t: string) => t.trim()).filter(Boolean) }, 'Saved.'); }}>
+      {staff && <form className="detail-form" onSubmit={(e) => { e.preventDefault(); save({ name: form.name, folder_id: form.folder_id || null, notes: form.notes, tags: form.tags }, 'Saved.'); }}>
         <label>Name<input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
         <label>Folder<select value={form.folder_id} onChange={(e) => setForm({ ...form, folder_id: e.target.value })}><option value="">No folder</option>{folders.map((f) => <option key={f.folder_id} value={f.folder_id}>{f.name}</option>)}</select></label>
-        <label>Tags<input value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} placeholder="tv, portrait, launch" /></label>
+        <div className="label-picker">
+          <span className="label-picker-title">Labels</span>
+          {groupLabels(labels).map(([group, ls]) => (
+            <div key={group} className="label-group">
+              <div className="label-group-name">{group}</div>
+              <div className="label-wrap">{ls.map((l) => <LabelChip key={l.label_id} name={l.name} color={l.color} active={form.tags.some((t) => t.toLowerCase() === String(l.name).toLowerCase())} onClick={() => toggleTag(l.name)} />)}</div>
+            </div>
+          ))}
+          {form.tags.filter((t) => !colorOf(t)).length > 0 && <div className="label-wrap">{form.tags.filter((t) => !colorOf(t)).map((t) => <LabelChip key={t} name={t} active onClick={() => toggleTag(t)} />)}</div>}
+          <div className="form-row" style={{ marginTop: 6 }}>
+            <input aria-label="New label" value={newLabel} onChange={(e) => setNewLabel(e.target.value)} placeholder="New label" style={{ flex: 1, minWidth: 0 }}
+              onKeyDown={(e) => { if (e.key === 'Enter' && newLabel.trim()) { e.preventDefault(); toggleTag(newLabel.trim()); setNewLabel(''); } }} />
+            <button type="button" className="btn btn-sm" disabled={!newLabel.trim()} onClick={() => { toggleTag(newLabel.trim()); setNewLabel(''); }}>Add</button>
+          </div>
+        </div>
         <label>Notes<textarea rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
         <div style={{ display: 'flex', gap: 8 }}>
           <button className="btn btn-sm btn-primary" type="submit">Save</button>
@@ -225,5 +286,53 @@ function AssetDetail({ a, folders, staff, lineItems, onChange, onClose }: { a: R
         </div>
       )) : <p className="muted">No schedule. {a.creatives.length ? 'It runs whenever its line item is in flight.' : ''}</p>) : <Loading error={schedules.error} />}
     </aside>
+  );
+}
+
+const DAYMS = 86_400_000;
+/** How long this file is booked to be in the game: first start to last end over its active schedules, with a progress bar. */
+function RunTrack({ schedules }: { schedules: Row[] }) {
+  const active = schedules.filter((s) => s.status !== 'paused');
+  if (!active.length) return null;
+  const start = Math.min(...active.map((s) => Date.parse(s.start_at))), end = Math.max(...active.map((s) => Date.parse(s.end_at)));
+  const now = Date.now();
+  const total = Math.max(1, Math.round((end - start) / DAYMS));
+  const done = Math.min(1, Math.max(0, (now - start) / (end - start)));
+  const text = now < start ? `Goes into the game in ${Math.ceil((start - now) / DAYMS)} days` : now >= end ? 'Run finished: removed from the game' : `${Math.ceil((end - now) / DAYMS)} of ${total} days left`;
+  return (
+    <div className="run-track">
+      <div className="run-track-head"><b>In the game {day(new Date(start).toISOString())} to {day(new Date(end).toISOString())}</b><span>{total} days</span></div>
+      <div className="progress" role="progressbar" aria-valuenow={Math.round(done * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Run progress"><div className="bar" style={{ width: `${done * 100}%` }} /></div>
+      <div className="cell-sub">{text}. Starts and stops automatically on these dates.</div>
+    </div>
+  );
+}
+
+function LabelManager({ labels, colors, onChange }: { labels: Row[]; colors: string[]; onChange: () => void }) {
+  const [draft, setDraft] = useState({ name: '', group_name: '', color: 'blue' });
+  const [err, setErr] = useState<string | null>(null);
+  const groups = [...new Set(labels.map((l) => l.group_name))];
+  const call = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn(); onChange(); } catch (e: any) { setErr(e.message); } };
+  return (
+    <Card title="Manage labels" sub="Labels sort the library by campaign, content, format and review state. Renaming a label renames it on every file; deleting removes it from every file.">
+      <form className="form-row" onSubmit={(e) => { e.preventDefault(); call(() => api('/v1/labels', { body: draft })).then(() => setDraft({ ...draft, name: '' })); }}>
+        <div className="control" style={{ flex: 2 }}><label htmlFor="ln">New label</label><input id="ln" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} required maxLength={40} style={{ width: '100%' }} /></div>
+        <div className="control" style={{ flex: 1 }}><label htmlFor="lg">Group</label><input id="lg" list="label-groups" value={draft.group_name} onChange={(e) => setDraft({ ...draft, group_name: e.target.value })} placeholder="Campaign" style={{ width: '100%' }} /></div>
+        <datalist id="label-groups">{groups.map((g) => <option key={g} value={g} />)}</datalist>
+        <div className="control"><label htmlFor="lc">Color</label><select id="lc" value={draft.color} onChange={(e) => setDraft({ ...draft, color: e.target.value })}>{colors.map((c) => <option key={c}>{c}</option>)}</select></div>
+        <button className="btn btn-primary" type="submit">Add label</button>
+      </form>
+      {err && <p className="error">{err}</p>}
+      <DataTable rows={labels} initialSort={{ key: 'group_name', dir: 'asc' }} columns={[
+        { key: 'name', label: 'Label', render: (l) => <LabelChip name={l.name} color={l.color} /> },
+        { key: 'group_name', label: 'Group', render: (l) => <input aria-label={`Group of ${l.name}`} defaultValue={l.group_name} list="label-groups" onBlur={(e) => e.target.value !== l.group_name && call(() => api(`/v1/labels/${l.label_id}`, { method: 'PATCH', body: { group_name: e.target.value } }))} /> },
+        { key: 'color', label: 'Color', render: (l) => <select aria-label={`Color of ${l.name}`} value={l.color} onChange={(e) => call(() => api(`/v1/labels/${l.label_id}`, { method: 'PATCH', body: { color: e.target.value } }))}>{colors.map((c) => <option key={c}>{c}</option>)}</select> },
+        { key: 'asset_count', label: 'Files', num: true },
+        { key: 'actions', label: '', render: (l) => <span style={{ display: 'inline-flex', gap: 6 }}>
+          <button className="btn btn-sm" onClick={() => { const n = prompt('Rename label', l.name); if (n && n.trim() && n !== l.name) call(() => api(`/v1/labels/${l.label_id}`, { method: 'PATCH', body: { name: n.trim() } })); }}>Rename</button>
+          <button className="btn btn-sm" onClick={() => { if (confirm(`Delete "${l.name}"? It is removed from ${l.asset_count} file(s).`)) call(() => api(`/v1/labels/${l.label_id}`, { method: 'DELETE' })); }}>Delete</button>
+        </span> },
+      ]} />
+    </Card>
   );
 }

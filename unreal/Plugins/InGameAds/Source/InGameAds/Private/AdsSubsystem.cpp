@@ -415,6 +415,10 @@ bool UAdsSubsystem::Tick(float DeltaTime)
 	ConfigAccum += DeltaTime;
 	if (ConfigAccum >= ConfigRefreshSeconds) { ConfigAccum = 0; FetchConfig(); }
 
+	// Run schedules switch baked-in ads on and off at their start and end times, not only when config is fetched.
+	ShownCheckAccum += DeltaTime;
+	if (ShownCheckAccum >= 1.0) { ShownCheckAccum = 0; CheckShownChanges(); }
+
 	if (PendingSlots.Num() > 0 && !ConfigETag.IsEmpty()) RequestAdsForPendingSlots();
 	return true; // keep ticking
 }
@@ -447,8 +451,10 @@ void UAdsSubsystem::SampleAll(float DtSeconds)
 
 		auto Emit = [this, C](const TCHAR* T, int64 Ts, TSharedRef<FJsonObject> D) { EmitFor(C, T, Ts, D); };
 
-		// Only measure a creative the player can actually see: house content in a swappable slot and an idle TV are not ads.
-		const bool bShowingAd = C->Format == EAdFormat::TV ? C->IsPlayingAd() : C->Format == EAdFormat::Placement ? C->HasRenderedCreative() : false;
+		// Only measure a creative the player can actually see: house content in a swappable slot, an idle TV and a
+		// baked-in ad switched off by its run schedule are not ads.
+		const bool bScheduled = IsPlacementShown(C->PlacementId) && !(C->GetOwner() && C->GetOwner()->IsHidden());
+		const bool bShowingAd = bScheduled && (C->Format == EAdFormat::TV ? C->IsPlayingAd() : C->Format == EAdFormat::Placement ? C->HasRenderedCreative() : false);
 		FAdVisSample S = AdsVisibility::Sample(*C, *PC, Viewport);
 		if (VisibilityModifier && S.bOnScreen) S.UnoccludedPct *= FMath::Clamp(VisibilityModifier(*C, S), 0.f, 1.f);
 		C->LastSample = S;
@@ -681,6 +687,11 @@ void UAdsSubsystem::ApplyConfigJson(const TSharedPtr<FJsonObject>& J)
 			R.Format = FormatFromWire(Fmt);
 			P->TryGetBoolField(TEXT("swappable"), R.bSwappable);
 			P->TryGetStringField(TEXT("status"), R.Status);
+			P->TryGetBoolField(TEXT("shown"), R.bShown);
+			FString Iso;
+			FDateTime Dt;
+			if (P->TryGetStringField(TEXT("shown_until"), Iso) && FDateTime::ParseIso8601(*Iso, Dt)) R.ShownUntilMs = Dt.ToUnixTimestamp() * 1000;
+			if (P->TryGetStringField(TEXT("next_shown_at"), Iso) && FDateTime::ParseIso8601(*Iso, Dt)) R.NextShownAtMs = Dt.ToUnixTimestamp() * 1000;
 			C.Placements.Add(R.PlacementId, R);
 		}
 	}
@@ -695,6 +706,36 @@ void UAdsSubsystem::ApplyConfigJson(const TSharedPtr<FJsonObject>& J)
 		}
 	}
 	UE_LOG(LogInGameAds, Log, TEXT("Ads: config %s applied, ads %s, %d placements"), *C.ConfigVersion, C.bAdsEnabled ? TEXT("on") : TEXT("off"), C.Placements.Num());
+	CheckShownChanges();
+}
+
+bool UAdsSubsystem::IsPlacementShown(FName PlacementId) const
+{
+	const FAdsPlacementRemote* R = Remote.Placements.Find(PlacementId.ToString());
+	if (!R || R->bSwappable) return true;
+	// UTC wall clock. A badly wrong client clock can shift the switch until the next config fetch corrects bShown.
+	const int64 Now = AdsNowMs();
+	if (R->bShown) return R->ShownUntilMs == 0 || Now < R->ShownUntilMs;
+	return R->NextShownAtMs != 0 && Now >= R->NextShownAtMs;
+}
+
+void UAdsSubsystem::CheckShownChanges()
+{
+	for (const TPair<FString, FAdsPlacementRemote>& P : Remote.Placements)
+	{
+		if (P.Value.bSwappable) continue;
+		const FName Id(*P.Key);
+		const bool bNow = IsPlacementShown(Id);
+		const bool* Was = LastShown.Find(P.Key);
+		if (Was && *Was == bNow) continue;
+		const bool bWasShown = Was ? *Was : true; // objects start shown
+		LastShown.Add(P.Key, bNow);
+		if (bWasShown != bNow)
+		{
+			UE_LOG(LogInGameAds, Log, TEXT("Ads: placement %s %s by its run schedule"), *P.Key, bNow ? TEXT("switched on") : TEXT("switched off"));
+			OnPlacementShownChanged.Broadcast(Id, bNow);
+		}
+	}
 }
 
 void UAdsSubsystem::RequestAdsForPendingSlots()

@@ -147,6 +147,16 @@ CREATE TABLE IF NOT EXISTS assets (
 CREATE INDEX IF NOT EXISTS assets_folder ON assets (folder_id);
 CREATE UNIQUE INDEX IF NOT EXISTS assets_sha ON assets (sha256) WHERE sha256 IS NOT NULL;
 
+-- Labels for the asset library. assets.tags holds label names; every name used there has a row here.
+CREATE TABLE IF NOT EXISTS labels (
+  label_id    TEXT PRIMARY KEY,
+  name        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  group_name  TEXT NOT NULL DEFAULT 'Other',
+  color       TEXT NOT NULL DEFAULT 'gray' CHECK (color IN ('blue','orange','green','purple','teal','red','gray')),
+  description TEXT,
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
 -- Run schedules: which creative runs on which placements, from when until when (UTC). A creative that has
 -- schedules is served only inside an active window; one without schedules follows its line item's flight.
 CREATE TABLE IF NOT EXISTS schedules (

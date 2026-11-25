@@ -1,5 +1,7 @@
 /** Game-facing API, called by the Unreal plugin. All routes are HMAC-signed per build. */
+import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { placementShowState } from '../lib/assets.js';
 import type { DB } from '../db.js';
 import { all, get, run } from '../db.js';
 import { verifyGameRequest } from '../lib/auth.js';
@@ -25,9 +27,11 @@ export function gameRoutes(app: FastifyInstance, db: DB) {
     const game = get(db, 'SELECT * FROM games WHERE game_id = ?', build.game_id)!;
     const placements = all(db, `SELECT placement_id, ad_format, swappable, status FROM placements
         WHERE game_id = ? AND status IN ('active','paused') ORDER BY placement_id`, build.game_id)
-      .map((p) => ({ ...p, swappable: !!p.swappable }));
+      .map((p) => ({ ...p, placement_id: String(p.placement_id), swappable: !!p.swappable, ...placementShowState(db, String(p.placement_id), !!p.swappable) }));
+    // Schedule-driven show state is part of the version, so a schedule change reaches the game on its next fetch.
+    const shownKey = placements.filter((p) => !p.swappable).map((p) => `${p.placement_id}:${p.shown ? 1 : 0}:${p.shown_until ?? ''}:${p.next_shown_at ?? ''}`).join(',');
     const configVersion = String(get(db, `SELECT MAX(updated_at) AS v FROM placements WHERE game_id = ?`, build.game_id)?.v ?? '0') +
-      `|${build.ads_enabled}|${build.allowlisted}`;
+      `|${build.ads_enabled}|${build.allowlisted}|${createHash('sha1').update(shownKey).digest('hex').slice(0, 10)}`;
     const etag = `"${Buffer.from(configVersion).toString('base64url')}"`;
     if (req.headers['if-none-match'] === etag) return reply.status(304).send();
     reply.header('ETag', etag).header('Cache-Control', 'max-age=300');
