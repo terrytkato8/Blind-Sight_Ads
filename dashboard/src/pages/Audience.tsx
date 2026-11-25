@@ -192,7 +192,7 @@ function PlayerDetail({ id, onOpen, onClose }: { id: string; onOpen: (id: string
     a.download = `player-${shortId(id)}.json`; a.click(); URL.revokeObjectURL(a.href);
   };
   const erase = async () => { await api(`/v1/players/${id}`, { method: 'DELETE' }); setNote('Erased. The player id was removed from every record; totals keep the anonymous counts.'); setConfirm(false); };
-  if (!p.data) return <div ref={ref}><Card title={`Player ${shortId(id)}`}><Loading error={p.error} /></Card></div>;
+  if (!p.data) return <div ref={ref} className="player-detail"><Card title={`Player ${shortId(id)}`}><Loading error={p.error} /></Card></div>;
   const d = p.data, pr = d.profile ?? {};
   const PLATFORM: Record<string, string> = { steam: 'Steam', epic: 'Epic', xbox: 'Xbox', psn: 'PlayStation', nintendo: 'Nintendo', other: 'Other' };
   return (
