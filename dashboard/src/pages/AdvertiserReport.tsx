@@ -29,7 +29,7 @@ export function AdvertiserReport() {
   const { filters, catalog, viewer } = useApp();
   const staff = viewer.role !== 'advertiser_viewer';
   const choices = catalog.advertisers.filter((a) => a.category !== 'house' && catalog.campaigns.some((c) => c.advertiser_id === a.advertiser_id));
-  const [picked, setPicked] = useState<string>(() => choices.find((a) => a.name === 'Amryn')?.advertiser_id ?? choices[0]?.advertiser_id ?? '');
+  const [picked, setPicked] = useState<string>(() => choices[0]?.advertiser_id ?? '');
   const qs = new URLSearchParams({ date_from: filters.from, date_to: filters.to, data_state: filters.dataState, ...(staff ? { advertiser_id: picked } : {}) });
   const rep = useAsync(() => api<Row>(`/v1/advertiser-report?${qs}`), [filters, picked, viewer.key]);
 

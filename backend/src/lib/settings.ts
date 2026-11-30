@@ -5,6 +5,8 @@
  */
 export const settings = {
   port: Number(process.env.PORT ?? 8787),
+  /** The seeded dev bearer tokens (dev-admin-token, ...). Turn off with ADS_DEV_TOKENS=0 anywhere people sign in for real. */
+  devTokens: process.env.ADS_DEV_TOKENS !== '0',
   /** Requests whose X-Ads-Timestamp is further than this from server time are rejected. */
   signatureWindowMs: 5 * 60_000,
   /** client_ts older than this (vs server_ts) is kept but excluded from billing. */

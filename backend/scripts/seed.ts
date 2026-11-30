@@ -19,6 +19,7 @@ import { decide } from '../src/lib/decision.js';
 import { ingestBatch } from '../src/lib/ingest.js';
 import { closeStaleExposures, flagSuspectSessions, finalizeThroughYesterday } from '../src/lib/jobs.js';
 import { uuidv7 } from '../src/lib/ids.js';
+import { ensureDemoAccounts } from '../src/lib/accounts.js';
 
 const args = Object.fromEntries(process.argv.slice(2).join(' ').split('--').filter(Boolean).map((s) => s.trim().split(/\s+/)));
 const DAYS = Number(args.days ?? 14);
@@ -117,4 +118,13 @@ seedPartners(db, start0, DAYS, rng);
 const closed = closeStaleExposures(db, now + 3_600_000);
 const flagged = flagSuspectSessions(db);
 const finalized = finalizeThroughYesterday(db, now);
-console.log({ sessions, events, accepted, rejected, closed, flagged, finalized_days: finalized.length, seconds: (Date.now() - t0) / 1000, db: dbPath });
+// The demo database: the same sample data, for "Try the demo" on the sign-in screen. Written now, before any real
+// playtest data can land in ads.db, so the demo only ever holds simulated players.
+const demoPath = process.env.ADS_DEMO_DB_PATH ?? join(dirname(dbPath), 'demo.db');
+for (const f of [demoPath, demoPath + '-wal', demoPath + '-shm']) if (existsSync(f)) rmSync(f);
+db.exec(`VACUUM INTO '${demoPath.replace(/'/g, "''")}'`);
+const demoDb = openDb(demoPath);
+ensureDemoAccounts(demoDb);
+demoDb.close();
+
+console.log({ sessions, events, accepted, rejected, closed, flagged, finalized_days: finalized.length, seconds: (Date.now() - t0) / 1000, db: dbPath, demo_db: demoPath });

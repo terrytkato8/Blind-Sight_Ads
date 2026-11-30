@@ -54,7 +54,6 @@ export function managementRoutes(app: FastifyInstance, db: DB) {
   const staff = (req: FastifyRequest) => { const u = user(req); requireRole(u, 'admin', 'ops'); return u; };
   const notFound = (reply: any, req: FastifyRequest) => reply.status(404).send({ error: { code: 'not_found', message: 'not found', request_id: req.id } });
 
-  app.get('/v1/me', async (req) => user(req));
 
   /** Names and metadata for everything a dashboard needs to label rows. Advertisers only see their own. */
   app.get('/v1/catalog', async (req) => {

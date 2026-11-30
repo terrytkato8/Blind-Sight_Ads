@@ -8,7 +8,6 @@ import { StackedBars, TrendChart } from '../components/charts';
 /** The two ads spawned into Blind Sight's maps by UBSAdSpawnSubsystem. */
 const BOTTLE = 'bs_adtest_wine_bottle_01';
 const TV = 'bs_adtest_tv_01';
-const PLACEMENTS = [BOTTLE, TV];
 
 type AdKey = 'amryn' | 'slice' | 'youtube';
 /** Each ad keeps its color everywhere on the page (color follows the ad, never its rank). */
@@ -17,7 +16,17 @@ const AD: Record<AdKey, { label: string; short: string; color: string; where: st
   slice: { label: 'Kato.8 SLICE video (8.13.26)', short: 'SLICE video', color: 'var(--series-1)', where: 'On the TV, weight 3' },
   youtube: { label: 'Kato.8 Studios YouTube channel', short: 'YouTube channel', color: 'var(--series-2)', where: 'On the TV, weight 1' },
 };
-const ORDER: AdKey[] = ['amryn', 'slice', 'youtube'];
+/**
+ * Amryn and Kato.8 are separate companies, so their ads get separate pages: the Kato.8 TV page (SLICE video and YouTube
+ * channel) and the Amryn bottle page. The test level holds both, but neither page shows the other's numbers.
+ */
+type Brand = 'kato8' | 'amryn';
+const BRAND: Record<Brand, { placement: string; ads: AdKey[] }> = {
+  kato8: { placement: TV, ads: ['slice', 'youtube'] },
+  amryn: { placement: BOTTLE, ads: ['amryn'] },
+};
+export const Kato8TvAds = () => <AdTest brand="kato8" />;
+export const AmrynBottleAds = () => <AdTest brand="amryn" />;
 
 const M = ['rendered_impressions', 'viewable_impressions', 'viewability_rate', 'total_time_in_view_s', 'avg_time_in_view_s', 'attention_weighted_time',
   'interactions', 'placement_engagement', 'unique_reach', 'ad_plays', 'exposed_plays', 'audible_impressions', 'total_time_audible_s',
@@ -55,7 +64,9 @@ function detail(e: Row) {
   return '';
 }
 
-export function AdTest() {
+export function AdTest({ brand }: { brand: Brand }) {
+  const ORDER = BRAND[brand].ads;
+  const PLACEMENT = BRAND[brand].placement;
   const { filters, catalog } = useApp();
   const [auto, setAuto] = useState(true);
   const [tick, setTick] = useState(0);
@@ -66,10 +77,10 @@ export function AdTest() {
     return () => clearInterval(id);
   }, [auto]);
 
-  // The Format filter does not apply here: the page always shows both ads.
+  // The Format filter does not apply here.
   const f = { ...filters, ad_format: undefined };
-  const only = { placement_id: PLACEMENTS };
-  const deps = [filters, tick];
+  const only = { placement_id: [PLACEMENT] };
+  const deps = [filters, tick, brand];
   const byAd = useAsync(() => report(f, M, ['placement_id', 'creative_id'], only), deps);
   const byDay = useAsync(() => report(f, ['viewable_impressions'], ['day', 'creative_id'], only), deps);
   const byLevel = useAsync(() => report(f, ['viewable_impressions', 'total_time_in_view_s', 'interactions', 'ad_plays', 'audible_impressions'], ['level_id', 'placement_id'], only), deps);
@@ -130,7 +141,9 @@ export function AdTest() {
   }
   const levelName = (id: string) => catalog.level(id)?.name ?? id ?? 'Unknown map';
 
-  const L = live.data;
+  // The live endpoint covers the whole test level; keep only this brand's placement.
+  const L: AdTestLive = { ...live.data, feed: live.data.feed.filter((e) => e.placement_id === PLACEMENT),
+    interactions: live.data.interactions.filter((r) => r.placement_id === PLACEMENT || r.placement_id == null) };
   const fresh = L.last_event_ts != null && now - L.last_event_ts < 120_000;
   const empty = !byAd.data.rows.length && !L.feed.length;
 
@@ -153,15 +166,15 @@ export function AdTest() {
       {empty && <div className="notice">No data for these ads yet in this date range. Play a round in Blind Sight (or run <code>npm run simulate:adtest</code> in backend/ for sample data) and this page fills in.</div>}
 
       <div className="grid three">
-        <AdCard k="amryn" stats={[
+        {brand === 'amryn' && <AdCard k="amryn" stats={[
           ['Impressions', num(ad.amryn.viewable_impressions), 'Times a player really saw the bottle: big enough on screen, mostly unblocked, at a reasonable angle, for 1 s or more. A Hunter only counts inside his sight radius.'],
           ['Players reached', num(ad.amryn.unique_reach), 'Distinct consenting players with at least one impression.'],
           ['Looked at', num(inter.amryn.look_at ?? 0), 'Bottle kept near the centre of the screen for 500 ms or more.'],
           ['Inspected', num(inter.amryn.inspect ?? 0), 'A Hider walked up and pressed Interact on the bottle.'],
           ['Interactions', num(ad.amryn.interactions), 'All deliberate actions on the bottle.'],
           ['Interaction rate', pct(ad.amryn.placement_engagement), 'Impressions where the player inspected the bottle.'],
-        ]} />
-        {(['slice', 'youtube'] as AdKey[]).map((k) => (
+        ]} />}
+        {brand === 'kato8' && (['slice', 'youtube'] as AdKey[]).map((k) => (
           <AdCard key={k} k={k} stats={[
             ['Plays', num(ad[k].ad_plays), 'Times the TV started this ad after a Hider turned it on.'],
             ['Share of TV plays', tvPlays ? pct((ad[k].ad_plays ?? 0) / tvPlays, 0) : '–', 'The schedule weights SLICE 3 to 1, so expect about 75% / 25% over many plays.'],
@@ -176,39 +189,42 @@ export function AdTest() {
       </div>
 
       <div className="grid two">
-        <Card title="Viewable impressions by day" sub={trend.length === 1 ? `Only one day so far (${trend[0].day}); lines appear from the second day` : 'All three ads, one line each'}>
+        <Card title="Viewable impressions by day" sub={trend.length === 1 ? `Only one day so far (${trend[0].day}); lines appear from the second day` : brand === 'kato8' ? 'The SLICE video and the YouTube channel, one line each' : 'The Amryn bottle'}>
           {trend.length > 1 ? <TrendChart data={trend} series={ORDER.map((k) => ({ key: k, label: AD[k].short, color: AD[k].color, format: num }))} />
             : trend.length === 1 ? <BarList items={ORDER.map((k) => ({ label: AD[k].short, value: trend[0][k] }))} format={num} />
             : <p className="muted">No viewable impressions in this range yet.</p>}
         </Card>
-        <Card title="How TV plays ended" sub={`Power: turned on ${num(tvInter('power_on'))}, turned off ${num(tvInter('power_off'))}, channel changed ${num(tvInter('change_channel'))}`}>
+        {brand === 'kato8' && <Card title="How TV plays ended" sub={`Power: turned on ${num(tvInter('power_on'))}, turned off ${num(tvInter('power_off'))}, channel changed ${num(tvInter('change_channel'))}`}>
           {tvPlays ? <StackedBars data={ends} xKey="ad" xFormat={(k) => AD[k as AdKey]?.short ?? k} series={[
             { key: 'completed', label: 'Played to the end', color: 'var(--series-1)', format: num },
             { key: 'device_off', label: 'Turned off', color: 'var(--series-2)', format: num },
             { key: 'channel_changed', label: 'Channel changed', color: 'var(--series-3)', format: num },
             { key: 'other', label: 'Map ended or still playing', color: 'var(--series-muted)', format: num },
           ]} /> : <p className="muted">The TV has not played anything in this range yet.</p>}
-        </Card>
+        </Card>}
       </div>
 
-      <Card title="By map" sub="Where the ads were seen. The spawner puts both ads in every Slice map and the Dev map.">
-        <DataTable rows={[...levels.values()]} initialSort={{ key: 'b_view', dir: 'desc' }} empty="No map has reported these ads yet." columns={[
+      <Card title="By map" sub="Where the ads were seen. The spawner puts them in every Slice map and the Dev map.">
+        <DataTable rows={[...levels.values()]} initialSort={{ key: brand === 'amryn' ? 'b_view' : 'tv_plays', dir: 'desc' }} empty="No map has reported these ads yet." columns={[
           { key: 'level_id', label: 'Map', sortValue: (x) => levelName(x.level_id), render: (x) => <div><div className="cell-main">{levelName(x.level_id)}</div><div className="cell-sub">{x.level_id}</div></div> },
-          { key: 'b_view', label: 'Bottle viewable', num: true, render: (x) => num(x.b_view ?? 0) },
-          { key: 'b_time', label: 'Bottle time in view', num: true, render: (x) => secs(x.b_time ?? 0) },
-          { key: 'b_int', label: 'Bottle interactions', num: true, render: (x) => num(x.b_int ?? 0) },
-          { key: 'tv_plays', label: 'TV plays', num: true, render: (x) => num(x.tv_plays ?? 0) },
-          { key: 'tv_view', label: 'TV viewable', num: true, render: (x) => num(x.tv_view ?? 0) },
-          { key: 'tv_aud', label: 'TV audible', num: true, render: (x) => num(x.tv_aud ?? 0) },
+          ...(brand === 'amryn' ? [
+            { key: 'b_view', label: 'Bottle viewable', num: true, render: (x: Row) => num(x.b_view ?? 0) },
+            { key: 'b_time', label: 'Bottle time in view', num: true, render: (x: Row) => secs(x.b_time ?? 0) },
+            { key: 'b_int', label: 'Bottle interactions', num: true, render: (x: Row) => num(x.b_int ?? 0) },
+          ] : [
+            { key: 'tv_plays', label: 'TV plays', num: true, render: (x: Row) => num(x.tv_plays ?? 0) },
+            { key: 'tv_view', label: 'TV viewable', num: true, render: (x: Row) => num(x.tv_view ?? 0) },
+            { key: 'tv_aud', label: 'TV audible', num: true, render: (x: Row) => num(x.tv_aud ?? 0) },
+          ]),
         ]} />
       </Card>
 
-      <Card title="Latest events" sub="The newest 25 events from the bottle and the TV, whatever the date range. Updates while the game runs.">
+      <Card title="Latest events" sub={`The newest events from the ${brand === 'amryn' ? 'bottle' : 'TV'}, whatever the date range. Updates while the game runs.`}>
         <DataTable rows={L.feed} initialSort={{ key: 'client_ts', dir: 'desc' }} empty="Nothing received yet." columns={[
           { key: 'client_ts', label: 'In game', render: (x) => <div><div className="cell-main">{clock(x.client_ts)}</div><div className="cell-sub">{ago(x.client_ts, now)}</div></div> },
           { key: 'ad', label: 'Ad', sortValue: (x) => keyOf(x.creative_id, x.placement_id) ?? '', render: (x) => {
             const k = keyOf(x.creative_id, x.placement_id);
-            return k ? <span className="ad-tag"><span className="swatch" style={{ background: AD[k].color }} />{AD[k].short}</span> : <span className="muted">{x.placement_id === TV ? 'TV' : x.placement_id}</span>;
+            return k && ORDER.includes(k) ? <span className="ad-tag"><span className="swatch" style={{ background: AD[k].color }} />{AD[k].short}</span> : <span className="muted">{x.placement_id === TV ? 'TV' : x.placement_id}</span>;
           } },
           { key: 'event_type', label: 'Event', render: (x) => EVENT[x.event_type] ?? x.event_type },
           { key: 'detail', label: 'Detail', sortValue: (x) => detail(x), render: (x) => detail(x) },

@@ -174,12 +174,62 @@ CREATE TABLE IF NOT EXISTS schedules (
 );
 CREATE INDEX IF NOT EXISTS schedules_creative ON schedules (creative_id);
 
+-- Company accounts. One 'platform' account (Kato.8, the studio running the ad tool) whose members are staff
+-- (role admin/ops), and one 'advertiser' account per advertiser company whose members see that advertiser only.
+-- Accounts with is_demo = 1 exist only in the demo database (data/demo.db), never next to real data.
+CREATE TABLE IF NOT EXISTS accounts (
+  account_id      TEXT PRIMARY KEY,
+  slug            TEXT NOT NULL UNIQUE,          -- sign-in URL: /?account=<slug> shows the company's logo
+  name            TEXT NOT NULL,
+  kind            TEXT NOT NULL CHECK (kind IN ('platform','advertiser')),
+  advertiser_id   TEXT REFERENCES advertisers(advertiser_id),
+  logo            BLOB,                          -- NULL = the Kato.8 octopus (default)
+  logo_mime       TEXT,
+  logo_sha        TEXT,
+  show_powered_by INTEGER NOT NULL DEFAULT 1,     -- "Powered by Kato.8" in the sidebar when a custom logo is set
+  is_demo         INTEGER NOT NULL DEFAULT 0,
+  status          TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended')),
+  created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
 CREATE TABLE IF NOT EXISTS users (
   user_id       TEXT PRIMARY KEY,
   email         TEXT NOT NULL UNIQUE,
   role          TEXT NOT NULL CHECK (role IN ('admin','ops','advertiser_viewer')),
   advertiser_id TEXT REFERENCES advertisers(advertiser_id),
-  api_token     TEXT NOT NULL UNIQUE      -- local dev stand-in for OIDC bearer tokens
+  api_token     TEXT NOT NULL UNIQUE,     -- local dev stand-in for OIDC bearer tokens ('none:<id>' for people who sign in)
+  account_id    TEXT REFERENCES accounts(account_id),
+  name          TEXT,
+  password_hash TEXT,                     -- scrypt$N$r$p$salt$hash
+  account_role  TEXT NOT NULL DEFAULT 'member' CHECK (account_role IN ('admin','member')),
+  status        TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('invited','active','disabled','removed')),
+  created_at    TEXT,
+  last_login_at TEXT
+);
+
+-- Console sign-in sessions. Only a SHA-256 of the token is stored.
+CREATE TABLE IF NOT EXISTS console_sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS console_sessions_user ON console_sessions (user_id);
+
+CREATE TABLE IF NOT EXISTS invites (
+  token_hash TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  created_by TEXT,
+  expires_at INTEGER NOT NULL,
+  used_at    INTEGER
+);
+
+-- Per-user dashboard preferences: Overview widgets (order, shown), navigation (order, shown), theme.
+CREATE TABLE IF NOT EXISTS user_preferences (
+  user_id    TEXT PRIMARY KEY,
+  prefs      TEXT NOT NULL DEFAULT '{}',
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 CREATE TABLE IF NOT EXISTS audit_log (

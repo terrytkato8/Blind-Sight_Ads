@@ -3,6 +3,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { DB, Row } from '../db.js';
 import { get } from '../db.js';
 import { settings } from './settings.js';
+import { sessionUserId } from './accounts.js';
 
 /**
  * Game API request signing.
@@ -42,16 +43,40 @@ export function verifyGameRequest(db: DB, req: FastifyRequest, rawBody: Buffer |
   return build;
 }
 
-export interface ConsoleUser { user_id: string; email: string; role: 'admin' | 'ops' | 'advertiser_viewer'; advertiser_id: string | null }
+export interface ConsoleUser {
+  user_id: string; email: string; role: 'admin' | 'ops' | 'advertiser_viewer'; advertiser_id: string | null;
+  name: string | null; account_id: string | null; account_role: 'admin' | 'member'; account_kind: 'platform' | 'advertiser' | null;
+  is_demo: boolean; via: 'session' | 'dev_token';
+}
 
-/** Console auth. Local stand-in for OIDC: a bearer token looked up in users.api_token. */
+const bearer = (req: FastifyRequest) => /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1] ?? null;
+export const bearerToken = bearer;
+
+/**
+ * Console auth. A person signs in with email and password (POST /v1/auth/login) and gets a session token.
+ * The seeded dev tokens in users.api_token still work for scripts and tests, unless ADS_DEV_TOKENS=0.
+ */
 export function consoleUser(db: DB, req: FastifyRequest): ConsoleUser {
-  const h = req.headers.authorization ?? '';
-  const m = /^Bearer (.+)$/.exec(h);
-  if (!m) throw new AuthError(401, 'missing_token', 'Authorization: Bearer <token> required');
-  const u = get(db, 'SELECT user_id, email, role, advertiser_id FROM users WHERE api_token = ?', m[1]);
+  const token = bearer(req);
+  if (!token) throw new AuthError(401, 'missing_token', 'Authorization: Bearer <token> required');
+  const cols = `u.user_id, u.email, u.role, u.advertiser_id, u.name, u.account_id, u.account_role, u.status, a.kind AS account_kind, a.is_demo, a.status AS account_status`;
+  let u: Row | undefined;
+  let via: ConsoleUser['via'] = 'session';
+  if (token.startsWith('s_') || token.startsWith('demo_')) {
+    const uid = sessionUserId(db, token);
+    if (!uid) throw new AuthError(401, 'session_expired', 'Your session has ended. Sign in again.');
+    u = get(db, `SELECT ${cols} FROM users u LEFT JOIN accounts a USING (account_id) WHERE u.user_id = ?`, uid);
+  } else if (settings.devTokens && !token.startsWith('none:')) {
+    via = 'dev_token';
+    u = get(db, `SELECT ${cols} FROM users u LEFT JOIN accounts a USING (account_id) WHERE u.api_token = ?`, token);
+  }
   if (!u) throw new AuthError(401, 'invalid_token', 'unknown token');
-  return u as ConsoleUser;
+  if (u.status !== 'active') throw new AuthError(401, 'user_inactive', 'This sign-in is not active. Ask your account admin.');
+  if (u.account_status === 'suspended') throw new AuthError(403, 'account_suspended', 'This company account is suspended.');
+  return {
+    user_id: u.user_id, email: u.email, role: u.role, advertiser_id: u.advertiser_id, name: u.name ?? null, account_id: u.account_id ?? null,
+    account_role: u.account_role ?? 'member', account_kind: u.account_kind ?? null, is_demo: !!u.is_demo, via,
+  };
 }
 
 export function requireRole(u: ConsoleUser, ...roles: ConsoleUser['role'][]) {

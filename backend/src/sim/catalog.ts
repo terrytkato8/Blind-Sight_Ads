@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import type { DB, Row } from '../db.js';
 import { get, run, tx } from '../db.js';
 import { kindOf, renditionFromAsset, storeFile } from '../lib/assets.js';
+import { ensureAccounts, hashPassword } from '../lib/accounts.js';
 
 export const GAME_ID = 'blind_sight';
 
@@ -106,6 +107,19 @@ export const BUILDS: SeedBuild[] = [
   // Browser playtest (../playtest, served at /playtest/). Staging, so its traffic shows in reports.
   { build_id: 'bs-playtest-web-staging-1', version: '0.9.0-web', environment: 'staging', build_key: 'bk_dev_web_playtest', signing_secret: 'dev-secret-web-playtest-do-not-ship', allowlisted: 1 },
 ];
+
+/** Password for every seeded sign-in (local development and the sample data only). */
+export const DEV_PASSWORD = 'kato8-dev-password';
+const SEED_NAMES: Record<string, string> = {
+  'admin@studio.local': 'Studio admin', 'ops@studio.local': 'Ad ops', 'buyer@lumen.example': 'Lumen buyer',
+  'marketing@amryn.example': 'Amryn marketing', 'ads@kato8.example': 'Kato.8 Studios marketing',
+};
+let devHash: string | null = null;
+function seedUser(db: DB, id: string, email: string, role: string, advertiserId: string | null, token: string) {
+  devHash ??= hashPassword(DEV_PASSWORD);
+  run(db, `INSERT INTO users (user_id, email, role, advertiser_id, api_token, name, password_hash, account_role, status, created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?)`, id, email, role, advertiserId, token, SEED_NAMES[email] ?? null, devHash, role === 'admin' ? 'admin' : 'member', 'active', new Date().toISOString());
+}
 
 export const DEV_TOKENS = {
   admin: 'dev-admin-token',
@@ -220,12 +234,13 @@ export function seedCatalog(db: DB, start: string, end: string) {
         }
       }
     }
-    run(db, `INSERT INTO users (user_id, email, role, advertiser_id, api_token) VALUES (?,?,?,?,?)`, did('u_admin'), 'admin@studio.local', 'admin', null, DEV_TOKENS.admin);
-    run(db, `INSERT INTO users (user_id, email, role, advertiser_id, api_token) VALUES (?,?,?,?,?)`, did('u_ops'), 'ops@studio.local', 'ops', null, DEV_TOKENS.ops);
+    seedUser(db, did('u_admin'), 'admin@studio.local', 'admin', null, DEV_TOKENS.admin);
+    seedUser(db, did('u_ops'), 'ops@studio.local', 'ops', null, DEV_TOKENS.ops);
     seedCms(db, start, end);
-    run(db, `INSERT INTO users (user_id, email, role, advertiser_id, api_token) VALUES (?,?,?,?,?)`, did('u_lumen'), 'buyer@lumen.example', 'advertiser_viewer', A.lumen, DEV_TOKENS.advertiser_lumen);
-    run(db, `INSERT INTO users (user_id, email, role, advertiser_id, api_token) VALUES (?,?,?,?,?)`, did('u_amryn'), 'marketing@amryn.example', 'advertiser_viewer', A.amryn, DEV_TOKENS.advertiser_amryn);
-    run(db, `INSERT INTO users (user_id, email, role, advertiser_id, api_token) VALUES (?,?,?,?,?)`, did('u_kato8'), 'ads@kato8.example', 'advertiser_viewer', A.kato8, DEV_TOKENS.advertiser_kato8);
+    seedUser(db, did('u_lumen'), 'buyer@lumen.example', 'advertiser_viewer', A.lumen, DEV_TOKENS.advertiser_lumen);
+    seedUser(db, did('u_amryn'), 'marketing@amryn.example', 'advertiser_viewer', A.amryn, DEV_TOKENS.advertiser_amryn);
+    seedUser(db, did('u_kato8'), 'ads@kato8.example', 'advertiser_viewer', A.kato8, DEV_TOKENS.advertiser_kato8);
+    ensureAccounts(db);
   });
 }
 

@@ -20,11 +20,12 @@ Needs Node 22.5 or later (uses the built-in `node:sqlite`).
 ```bash
 cd dashboard && npm install && npm run build && cd ..
 cd backend && npm install
-npm run seed       # 14 days of simulated Blind Sight traffic, ~3,600 sessions, ~690k events (about a minute)
+npm run seed       # 14 days of simulated Blind Sight traffic (about a minute), plus data/demo.db for the demo
 npm start          # API and dashboard on http://127.0.0.1:8787
 ```
 
-Open http://127.0.0.1:8787. Use **View as** in the filter bar to switch between the studio view and an advertiser's view.
+Open http://127.0.0.1:8787 and sign in (seeded sign-ins below), or choose **Try the demo** on the sign-in screen to look around as
+the studio or as an advertiser with sample data. A company's own sign-in link is `/?account=<slug>` (shows its logo).
 For dashboard development with hot reload, run `npm run dev` in `dashboard/` (port 5173, proxies `/v1`, `/cdn` and `/tv` to the backend).
 
 The game itself is the Blind Sight Unreal project: the ads branch adds this plugin and spawns the Amryn bottle and the Kato.8 TV
@@ -49,17 +50,22 @@ Other commands in `backend/`:
 |---|---|
 | `npm test` | API, ingestion and metric tests (node:test) |
 | `npm run simulate` | Plays 5 sessions against the running server through the real signed, gzipped HTTP path, like the plugin |
-| `npm run simulate:adtest` | Plays 12 sessions of the Unreal ad test build in Blind Sight's maps (Amryn bottle and Kato.8 TV), for a demo of the **Amryn and Kato.8** page |
+| `npm run simulate:adtest` | Plays 12 sessions of the Unreal ad test build in Blind Sight's maps (Amryn bottle and Kato.8 TV), for a demo of the **Kato.8 TV ads** and **Amryn bottle** pages |
 | `npm run finalize` | Runs the nightly jobs: close stale exposures, flag invalid traffic, finalize days |
 | `npm run seed -- --days 30 --sessions 400` | Bigger dataset |
 
 ### Dev credentials (seed data only)
 
-| Who | Token |
-|---|---|
-| Studio admin | `dev-admin-token` |
-| Ad ops | `dev-ops-token` |
-| Advertiser (Lumen Audio) | `dev-lumen-token` |
+Every seeded sign-in uses the password `kato8-dev-password`. The bearer tokens still work for scripts and tests
+(turn them off with `ADS_DEV_TOKENS=0`).
+
+| Who | Company account | Email | Token |
+|---|---|---|---|
+| Studio admin (account admin) | Kato.8 (platform) | `admin@studio.local` | `dev-admin-token` |
+| Ad ops | Kato.8 (platform) | `ops@studio.local` | `dev-ops-token` |
+| Advertiser (account admin) | Lumen Audio | `buyer@lumen.example` | `dev-lumen-token` |
+| Advertiser (account admin) | Amryn | `marketing@amryn.example` | `dev-amryn-token` |
+| Advertiser (account admin) | Kato.8 Studios | `ads@kato8.example` | `dev-kato8-token` |
 
 Game builds: `bk_dev_bs121` / `dev-secret-bs121-do-not-ship` (1.2.1, prod), `bk_dev_bs130` / `dev-secret-bs130-do-not-ship` (1.3.0, dev, excluded from reports),
 `bk_dev_bs110` (1.1.0, not allowlisted, refused). All advertisers and creatives in the seed are fictional.
@@ -67,5 +73,7 @@ Game builds: `bk_dev_bs121` / `dev-secret-bs121-do-not-ship` (1.2.1, prod), `bk_
 ## API at a glance
 
 Game-facing (HMAC-signed per build): `GET /v1/config`, `POST /v1/ad-requests`, `POST /v1/events`, `POST /v1/consent`.
+Sign-in and accounts: `POST /v1/auth/login`, `/v1/auth/logout`, `/v1/auth/demo`, `GET|POST /v1/auth/invite`, `GET /v1/me`,
+`GET|PUT /v1/me/preferences`, `/v1/accounts` (company accounts, members, logo). See `docs/NOTES.md`.
 Console (bearer token): games, builds, placements (`POST /v1/placements:import`), advertisers, campaigns, line items, creatives, users, audit log,
 `POST /v1/reports:query`, `POST /v1/reports:export`, `GET /v1/delivery`, `GET /v1/reports/health`. Event schema: `backend/schemas/events.v1.json`.

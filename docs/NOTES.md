@@ -56,7 +56,7 @@ region, object storage and a CDN for creatives, SSO instead of static tokens.
 
 * The Unreal plugin has not been compiled or run. See `unreal/Plugins/InGameAds/README.md`.
 * Upload is built (Assets page) but transcoding is not. The fictional advertisers' seeded creatives still point to placeholder renditions that 404 on the local CDN; the Kato.8 and Amryn files are real.
-* No login screen: the dashboard's "View as" switch uses the dev tokens.
+* ~~No login screen.~~ Sign-in, company accounts and a demo were added on 2026-11-30 (below). Email sending is not connected: invites are links an admin copies.
 * Programmatic demand (third-party SSPs) is not connected; the decision engine serves direct-sold and house line items.
 
 ## Asset library and run schedules (2026-11-24)
@@ -162,3 +162,54 @@ have a Twitch, Kick or YouTube account linked and went live, and which friends t
 - **Privacy**: flows count all sessions without identifying anyone; the funnel and single-player timelines use only
   players who allowed ad tracking. Advertisers never see a single player's journey.
 - The simulator now retries a map 14% of the time and steps back 8%, so journeys are not a straight line.
+
+## Design system, company accounts, sign-in, demo, personal dashboards (2026-11-30)
+
+Terry uploaded a design system ("Advertising Backend": Kato.8 pink and the pixel-art octopus) and asked for it to be applied, for
+the Kato.8 logo as the default tool icon per company account, for per-user Overview and navigation, and for company accounts with
+real sign-in plus a demo anyone can try.
+
+- **Design.** `dashboard/src/styles.css` now starts with the design's tokens (surface, ink, brand, accent, spend, positive, negative,
+  space, radius, Inter / JetBrains Mono / Pixelify Sans). The pages' older variable names are aliases, so every page took the new
+  look without page edits. KPI values use the pixel `display` style; numbers in tables use the mono `figure` style; primary buttons
+  are brand pink with ink text; the active nav item has the brand marker. Not in the design yet, so chosen here: two extra chart
+  series colours (violet, amber) and a caution colour for "Ahead"/"Draft". No icon set is chosen in the design; the nav keeps its
+  text glyphs. The design's open question on a per-company brand colour is not built (logo only).
+- **Company accounts** (`accounts` table, `src/lib/accounts.ts`, `src/routes/accounts.ts`). One platform account, Kato.8, whose
+  members are staff (role admin or ops), and one advertiser account per advertiser company, whose members see that advertiser
+  only (role advertiser_viewer, the existing advertiser rules: final data, 50-player minimum). A person's `account_role` (admin or
+  member) is separate: account admins invite and remove people and set the logo. Kato.8 admins create company accounts and can
+  manage any of them. Every account keeps at least one active admin. Existing databases are migrated at start (`ensureAccounts`).
+- **Sign-in.** Email and password (scrypt), session tokens of 12 hours stored only as SHA-256, 5 failed attempts per email and
+  address lock sign-in for 15 minutes, the same answer whether or not the email exists. Invites are one-time links valid 7 days
+  (`/?invite=...`): the person sets a name and password. Removing or disabling someone ends their sessions. Changes go to the audit
+  log. The old dev bearer tokens still work for scripts and tests unless `ADS_DEV_TOKENS=0`; production should set that and move
+  to SSO (the planned OIDC) behind the same `consoleUser`.
+- **Logo.** Per company account, the Kato.8 octopus by default (`dashboard/public/kato8-octopus.png`, rendered pixelated). Admins
+  upload PNG, SVG or JPG up to 2 MB and at least 128 x 128 (checked in the browser and on the server from the file's bytes);
+  "Restore Kato.8 logo" asks first. It shows in the sidebar, the browser tab (favicon), the sign-in screen at `/?account=<slug>` and
+  the settings preview. "Powered by Kato.8" shows under a custom logo, on by default, switchable per account. Logos are served
+  from `/v1/accounts/:id/logo` with a sandbox CSP so an uploaded SVG cannot run script.
+- **Personal dashboards** (`user_preferences`, `GET|PUT /v1/me/preferences`). Overview: **Customize** shows every widget with a
+  drag handle, arrows and Hide, and a tray to add the rest (6 KPIs and 2 cards by default; 9 more KPIs and 3 cards available: by
+  format, top placements, top campaigns). Navigation: Settings > Your dashboard (or "Edit menu" in the sidebar) to reorder pages
+  and hide them; pages stay in their Reporting or Operations section and hidden pages still open from links. Theme: match the
+  computer, light or dark. Saved to the person's sign-in, so it follows them; new widgets or pages appear automatically.
+- **Demo.** "Try the demo" on the sign-in screen, as the studio (Demo studio) or as an advertiser (Lumen Audio, with a sample
+  custom logo). `npm run seed` writes `data/demo.db`, a copy of the sample data taken before any real playtest data can arrive,
+  and the server answers every demo request from that database (tokens start `demo_`), so demo visitors never touch real data.
+  The demo is read-only except reports and each visitor's own layout; every visitor gets a fresh demo user (cleared after a day).
+  Without `data/demo.db` the button says the demo is not set up. Turn it off with `ADS_DEMO=0`.
+- **Privacy.** Unchanged rules (see "Player data and privacy"). Advertiser accounts cannot get staff access whatever an admin
+  asks for; the demo's player rows are the simulated personas only.
+- Tests: `test/accounts.test.ts` (7 tests: accounts, sign-in and throttle, invites and members, company accounts, branding,
+  preferences, demo isolation). 41 tests pass.
+- Known gaps: no email sending (invite links are copied by hand), no password reset by email (an admin removes and re-invites),
+  no SSO yet, report export headers do not carry the logo yet.
+
+## Amryn and Kato.8 kept apart (2026-11-30)
+
+Terry: "Amryn has nothing to do with Kato.8." The combined **Amryn and Kato.8** page is now two staff pages: **Kato.8 TV ads**
+(SLICE video and YouTube channel on the test TV) and **Amryn bottle** (the wine bottle placement), the same `AdTest.tsx` with a
+brand switch; neither shows the other's numbers, chart lines, map columns or live events. The Advertiser report no longer opens on
+Amryn by default. Amryn stays a separate advertiser with its own company account; nothing links it to the Kato.8 platform account.
