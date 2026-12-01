@@ -1,6 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as seed from './data/seed';
-import type { Activity, Ad, AdSet, Asset, Campaign, Comment, Creative, InkNote, Member, ReviewState, Share, ShareRole, ShareTarget, View, Widget, Workspace } from './data/types';
+import * as seed2 from './data/seed2';
+import type {
+  Account, Activity, Ad, AdSet, Asset, AuditEntry, CalEvent, Campaign, Comment, Creative, Deal, Email, InkNote, Invoice, Member, Message, NotifKind, Notification, Payment, PaymentMethod, Payout, Pin, Prepaid,
+  ProofItem, ReportSchedule, ReviewState, Share, ShareRole, ShareTarget, Thread, Ticket, View, Widget, Workspace,
+} from './data/types';
 import { RANGES } from './data/metrics';
 
 // Everything people can change lives here. Until the console talks to the ads backend it is saved in this browser
@@ -14,8 +18,11 @@ export interface State {
   notes: InkNote[]; dismissed: string[];
   views: View[]; currentView: Record<string, string>; // `${user}:${workspace}` → view id
   shares: Share[]; seenShares: string[]; comments: Comment[]; activity: Activity[];
+  accounts: Account[]; deals: Deal[]; invoices: Invoice[]; prepaids: Prepaid[]; methods: PaymentMethod[]; payments: Payment[]; payouts: Payout[];
+  threads: Thread[]; messages: Message[]; readThreads: Record<string, number>; tickets: Ticket[]; pins: Pin[]; events: CalEvent[]; schedules: ReportSchedule[];
+  proof: ProofItem[]; notifications: Notification[]; emails: Email[]; audit: AuditEntry[]; notifPrefs: Record<string, Partial<Record<NotifKind, { app: boolean; email: boolean }>>>;
 }
-const VERSION = 4;
+const VERSION = 5;
 const KEY = 'kato8-ads-console';
 
 export function initialState(): State {
@@ -25,6 +32,9 @@ export function initialState(): State {
     assets: seed.ASSETS, campaigns: seed.CAMPAIGNS, adsets: seed.ADSETS, ads: seed.ADS, creatives: seed.CREATIVES,
     notes: seed.NOTES, dismissed: [], views: seed.VIEWS, currentView: {},
     shares: seed.SHARES, seenShares: [], comments: seed.COMMENTS, activity: seed.ACTIVITY,
+    accounts: seed2.ACCOUNTS, deals: seed2.DEALS, invoices: seed2.INVOICES, prepaids: seed2.PREPAIDS, methods: seed2.METHODS, payments: seed2.PAYMENTS, payouts: seed2.PAYOUTS,
+    threads: seed2.THREADS, messages: seed2.MESSAGES, readThreads: {}, tickets: seed2.TICKETS, pins: seed2.PINS, events: seed2.EVENTS, schedules: seed2.SCHEDULES,
+    proof: seed2.PROOF, notifications: seed2.NOTIFS, emails: seed2.EMAILS, audit: seed2.AUDIT, notifPrefs: {},
   };
 }
 function load(): State {
@@ -63,7 +73,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
   const me = s.members.find((m) => m.id === s.userId) ?? s.members[0];
   const ws = s.workspaces.find((w) => w.id === s.workspaceId) ?? s.workspaces[0];
-  const log = useCallback((text: string, link?: string) => setS((st) => ({ ...st, activity: [{ id: seed.newId('ac'), at: Date.now(), byId: st.userId, text, link, workspaceId: st.workspaceId }, ...st.activity].slice(0, 200) })), []);
+  const log = useCallback((text: string, link?: string) => setS((st) => ({ ...st, activity: [{ id: seed.newId('ac'), at: Date.now(), byId: st.userId, text, link, workspaceId: st.workspaceId }, ...st.activity].slice(0, 300),
+    audit: [{ id: seed.newId('au'), at: Date.now(), actorId: st.userId, action: text.split(' ')[0].replace(/^./, (c) => c.toUpperCase()), target: text.split(' ').slice(1).join(' '), ip: ipOf(st, st.userId) }, ...st.audit].slice(0, 1000) })), []);
   const range = RANGES.find((r) => r.id === s.rangeId) ?? RANGES[0];
   const reset = useCallback(() => { setS(initialState()); }, []);
   const value = useMemo(() => ({ s, set, me, ws, range, toast, log, reset }), [s, set, me, ws, range, toast, log, reset]);
@@ -156,3 +167,6 @@ export function setCampaignBudget(s: State, campaignId: string, total: number): 
 export function decide(s: State, creativeId: string, review: ReviewState): State {
   return { ...s, creatives: s.creatives.map((c) => (c.id === creativeId ? { ...c, review } : c)) };
 }
+
+/** A stable documentation-range IP per person, for the audit log demo. */
+export const ipOf = (s: State, userId: string) => `192.0.2.${10 + Math.max(0, s.members.findIndex((m) => m.id === userId))}`;

@@ -23,7 +23,7 @@ npm run build    # static site in dist/, deployable to any static host (Vercel c
 | `#/shared` | — | Shared with you / by you / company-wide, attached spreadsheets, team activity |
 | `#/admin` | — | Team membership (who receives "share with Marketing"), invite, company or personal workspaces |
 
-Audiences, Insights & reports, Goals and Billing are not designed yet and show a placeholder.
+Audiences and Goals are not designed yet and show a placeholder.
 
 ## Overview: edit on the page
 
@@ -45,12 +45,46 @@ Audiences, Insights & reports, Goals and Billing are not designed yet and show a
   and optionally a spreadsheet snapshot the recipient can download from **Shared**. Every change and share goes to team activity.
 * Demo only: switch person from the account menu (top right) to see what each teammate receives.
 
+## Deals, money, communication, planning, admin
+
+| Route | What it does |
+|---|---|
+| `#/deals`, `#/deals/:id` | Pipeline RFP → Proposal → SOW review → Approved → Signed → Live. Build the proposal from line items (CPM or flat), send the SOW; the advertiser approves it or requests changes. **Approving the SOW generates everything downstream** (`approveSow` in `src/ops.ts`): the IO envelope for e-signature, the invoice, a prepaid budget (prepaid accounts), one payout statement per flight month for the studio at its revenue share, a draft campaign on the in-game arm, a deal thread, and calendar dates. When every signer has signed, the campaign is scheduled and the IO is filed under the account’s contracts. |
+| `#/billing` | Payment portal: invoices (pay by card or ACH), prepaid budgets (fund / top up), saved payment methods, payment history, studio payout statements (download as .xlsx, release). |
+| `#/messages` | Threads tied to each campaign, account, deal and creative. `@` autocompletes people; mentioned people get a notification and an email (per their settings). The same thread shows on the campaign, deal and account pages. |
+| `#/support` | Tickets with status, priority, owner, category, and live SLA timers for first response and resolution (paused while waiting on the client). Staff replies stop the first-response clock. |
+| `#/approvals` | Advertiser approval of creatives: comments pinned to exact spots on a specific version, in-game preview, spec checks, conversation; Approve or Request changes. Creatives for accounts that require approval go here after Kato.8’s internal review. |
+| `#/gallery` | Team asset gallery: who made each version, version history with file details, status (Draft, In review, Changes requested, Approved, Live), upload new versions. |
+| Upload portal | Reads the actual file in the browser (type, size, pixel size, length) and checks it against the placement spec (in-game TV, radio, billboard, poster, bottle label, 3D prop, social formats), the age-gate category, and the account’s brand safety rules. Failing files can only be saved as drafts. |
+| In-game preview | The creative on the Blind Sight lobby TV, alley billboard, bar-shelf bottle or radio, with lighting, distance and player age; shows screen coverage, estimated viewability, and the age gate swapping in a house ad. |
+| `#/calendar` | Shared month calendar. Flights, launches, RFP and creative deadlines, invoice due dates, payouts and report sends come from the data; people add meetings and deadlines. Export as `.ics`. |
+| `#/insights` | Scheduled reports per advertiser (recipients, weekly/monthly, .xlsx/.csv, optional proof of play) with Send now; proof-of-play screenshots and clips with build, level, session and viewability; sent history. |
+| `#/accounts/:id` | Per account: people and roles (Owner, Admin, Buyer, Approver, Finance, Viewer) with a permissions matrix, contracts (MSA, SOW, IO, NDA), editable brand safety rules, messages. |
+| `#/admin` | Adds the audit log (every change, who, when, IP; filter and export), the email outbox, and roles across accounts. |
+| Bell, `#/notifications` | Notification center with unread count; per-person in-app and email settings for each kind. |
+
+**Client portal.** Advertiser and studio contacts (Lena V. at Lumen Audio, Omar H. at Amryn, Kai M. at Night Owl Games) see only
+their account: approvals, messages, deals and IOs, billing or payouts, reports and proof, calendar, support. Switch to them from
+the account menu to try the client side of each flow.
+
+**What is simulated in the demo, and where the real service plugs in** (all in `src/ops.ts`):
+
+* E-signature: `approveSow` / `signEnvelope` / `declineEnvelope` model a DocuSign envelope (signers in order, statuses, completed
+  document). Production: create the envelope with the DocuSign eSignature REST API from the IO, embed or email the signing
+  session, and update the deal from DocuSign Connect webhooks.
+* Payments: `payInvoice` / `topUp` / `settleAch`. The card and ACH forms validate (Luhn, ABA checksum, expiry, NACHA
+  authorization) but **only accept test numbers** (4242 4242 4242 4242, routing 110000000) and store only the last 4 digits.
+  Production: the payment processor’s hosted fields and webhooks; ACH settles asynchronously.
+* Email: `sendEmail` writes to the outbox (Team & admin → Email outbox) instead of sending.
+
 ## Code
 
 ```
 src/data/seed.ts      sample workspaces, team, assets, campaigns, ad sets, ads, creatives and daily metrics (Nov 1–24 vs Oct 1–24)
 src/data/metrics.ts   totals, daily series, CTR / CPA / ROAS, date ranges
 src/store.tsx         app state (localStorage), selectors, sharing rules, budget updates
+src/ops.ts            deals pipeline, billing, messaging, support, permissions, notifications, email, audit
+src/data/seed2.ts     sample accounts, deals, invoices, payouts, threads, tickets, pins, calendar, reports, proof of play
 src/lib/report.ts     rows for every level and the spreadsheet workbook, shared by tables and exports
 src/lib/export.ts     .xlsx / .csv / clipboard export
 src/components/       shell pieces: tables, share dialog and export menu, charts, dialogs, editable text

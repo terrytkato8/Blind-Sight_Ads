@@ -14,13 +14,32 @@ import { AssetsPage, AssetDetail } from './pages/Assets';
 import { SharedPage } from './pages/Shared';
 import { Admin } from './pages/Admin';
 import { NotDesigned } from './pages/NotDesigned';
+import { DealsPage, DealDetail } from './pages/Deals';
+import { BillingPage } from './pages/Billing';
+import { MessagesPage, SupportPage } from './pages/Messages';
+import { ApprovalsPage, GalleryPage } from './pages/Approvals';
+import { CalendarPage } from './pages/Calendar';
+import { ReportsPage } from './pages/Reports';
+import { AccountsPage, AccountDetail, NotificationsPage } from './pages/Accounts';
+import { Bell } from './components/Notifications';
+import { accountOf } from './ops';
 
-const NAV = [
-  { to: '/overview', label: 'Overview' }, { to: '/campaigns', label: 'Campaigns' }, { to: '/assets', label: 'Assets' },
-  { to: '/creatives', label: 'Creatives' }, { to: '/shared', label: 'Shared' }, { sep: true },
-  { to: '/audiences', label: 'Audiences' }, { to: '/insights', label: 'Insights & reports' }, { to: '/goals', label: 'Goals' },
-  { to: '/billing', label: 'Billing' }, { to: '/admin', label: 'Team & admin' },
-] as const;
+type NavItem = { to: string; label: string } | { sep: string };
+const NAV: NavItem[] = [
+  { to: '/overview', label: 'Overview' }, { to: '/campaigns', label: 'Campaigns' }, { to: '/assets', label: 'Assets' }, { to: '/calendar', label: 'Calendar' },
+  { sep: 'Creative' }, { to: '/creatives', label: 'Creative review' }, { to: '/approvals', label: 'Client approvals' }, { to: '/gallery', label: 'Asset gallery' },
+  { sep: 'Deals and money' }, { to: '/deals', label: 'Deals' }, { to: '/billing', label: 'Billing' }, { to: '/accounts', label: 'Accounts' },
+  { sep: 'Team' }, { to: '/messages', label: 'Messages' }, { to: '/support', label: 'Support' }, { to: '/shared', label: 'Shared' },
+  { to: '/insights', label: 'Insights & reports' }, { to: '/admin', label: 'Team & admin' },
+];
+// Advertiser and studio contacts get the client portal: only their own account's work.
+const PORTAL_ADV: NavItem[] = [
+  { to: '/approvals', label: 'Approvals' }, { to: '/messages', label: 'Messages' }, { to: '/deals', label: 'Deals and IOs' }, { to: '/billing', label: 'Billing' },
+  { to: '/insights', label: 'Reports and proof' }, { to: '/calendar', label: 'Calendar' }, { to: '/gallery', label: 'Creatives' }, { to: '/support', label: 'Support' }, { to: '/accounts', label: 'Account' },
+];
+const PORTAL_STUDIO: NavItem[] = [
+  { to: '/billing', label: 'Payouts' }, { to: '/deals', label: 'Deals' }, { to: '/messages', label: 'Messages' }, { to: '/calendar', label: 'Calendar' }, { to: '/insights', label: 'Proof of play' }, { to: '/support', label: 'Support' }, { to: '/accounts', label: 'Account' },
+];
 
 export function App() {
   const route = useRoute();
@@ -30,10 +49,20 @@ export function App() {
     const on = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setAsk(true); } };
     window.addEventListener('keydown', on); return () => window.removeEventListener('keydown', on);
   }, []);
-  const top = route.parts[0] ?? 'overview';
+  const portal = !!me.accountId;
+  const myAcc = accountOf(s, me.accountId);
+  const nav = portal ? (myAcc?.kind === 'studio' ? PORTAL_STUDIO : PORTAL_ADV) : NAV;
+  const allowed = new Set(nav.filter((n): n is { to: string; label: string } => 'to' in n).map((n) => n.to.slice(1)));
+  let top = route.parts[0] ?? 'overview';
+  if (portal && !allowed.has(top) && top !== 'notifications') top = myAcc?.kind === 'studio' ? 'billing' : 'approvals';
   const inReview = s.creatives.filter((c) => c.workspaceId === ws.id && c.review === 'In review').length;
   const unseen = s.shares.filter((x) => x.workspaceId === ws.id && reaches(x, me) && !s.seenShares.includes(`${me.id}:${x.id}`)).length;
-  const counts: Record<string, number> = { '/creatives': inReview, '/shared': unseen };
+  const unreadMsgs = s.threads.filter((t) => s.messages.some((m) => m.threadId === t.id && m.mentions.includes(me.id) && m.at > (s.readThreads[`${me.id}:${t.id}`] ?? 0))).length;
+  const waitingClient = s.creatives.filter((c) => c.review === 'Advertiser review' && (!portal || c.accountId === me.accountId)).length;
+  const openTickets = s.tickets.filter((t) => t.status === 'New' && (!portal ? true : t.accountId === me.accountId)).length;
+  const counts: Record<string, number> = { '/creatives': inReview, '/shared': unseen, '/messages': unreadMsgs, '/approvals': waitingClient, '/support': openTickets,
+    '/deals': s.deals.filter((d) => portal ? d.accountId === me.accountId && (d.stage === 'SOW review' || (d.envelope?.signers.some((x) => x.memberId === me.id && x.status === 'sent'))) : false).length,
+    '/billing': portal ? s.invoices.filter((i) => i.accountId === me.accountId && (i.status === 'Open' || i.status === 'Overdue')).length : 0 };
   const connected = CHANNELS.filter((c) => c.connected);
   const myWorkspaces = s.workspaces.filter((w) => me.workspaces.includes(w.id));
 
@@ -46,6 +75,16 @@ export function App() {
     case 'assets': page = route.parts[1] ? <AssetDetail id={route.parts[1]} /> : <AssetsPage />; break;
     case 'shared': page = <SharedPage />; break;
     case 'admin': page = <Admin />; break;
+    case 'deals': page = route.parts[1] ? <DealDetail id={route.parts[1]} /> : <DealsPage />; break;
+    case 'billing': page = <BillingPage />; break;
+    case 'messages': page = <MessagesPage />; break;
+    case 'support': page = <SupportPage />; break;
+    case 'approvals': page = <ApprovalsPage />; break;
+    case 'gallery': page = <GalleryPage />; break;
+    case 'calendar': page = <CalendarPage />; break;
+    case 'insights': page = <ReportsPage />; break;
+    case 'accounts': page = route.parts[1] && !portal ? <AccountDetail id={route.parts[1]} /> : <AccountsPage />; break;
+    case 'notifications': page = <NotificationsPage />; break;
     default: page = <NotDesigned which={top} />;
   }
   const isBuilder = top === 'create';
@@ -67,28 +106,28 @@ export function App() {
             </MenuButton>
           </div>
         </div>
-        <a className="create" href="#/create" aria-current={isBuilder ? 'page' : undefined}>
+        {portal ? <div className="small" style={{ color: 'var(--on-ink)', padding: '0 4px' }}>Client portal · <b style={{ color: '#fff' }}>{myAcc?.name}</b></div> : <a className="create" href="#/create" aria-current={isBuilder ? 'page' : undefined}>
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden><path d="M8 3v10M3 8h10" stroke="#17121A" strokeWidth="2" strokeLinecap="square" fill="none" /></svg>Create
-        </a>
+        </a>}
         <div className="nav">
-          {NAV.map((n, i) => 'sep' in n ? <div key={i} className="nav-sep" /> : (
+          {nav.map((n, i) => 'sep' in n ? <div key={i} className="nav-group-h">{n.sep}</div> : (
             <a key={n.to} className="nav-a" href={`#${n.to}`} aria-current={`/${top}` === n.to ? 'page' : undefined}>
               <span className="sq" />{n.label}{counts[n.to] ? <span className="nav-count">{counts[n.to]}</span> : null}
             </a>
           ))}
         </div>
-        <div className="side-foot">
+        {!portal && <div className="side-foot">
           <div className="row" style={{ justifyContent: 'space-between', fontSize: 12, color: 'var(--on-ink-2)' }}><span>Connected arms</span><span className="num" style={{ color: '#fff' }}>{connected.length} / 8</span></div>
           <div className="arms" role="img" aria-label={`${connected.length} of 8 ad channels connected`}>
             {CHANNELS.map((c) => <span key={c.id} title={c.connected ? c.name : `${c.name} (not connected)`} style={{ background: c.connected ? 'var(--pink)' : 'transparent' }} />)}
           </div>
           <span style={{ fontSize: 12, color: 'var(--on-ink-2)' }}>{connected.map((c) => c.name).join(' · ')}</span>
-        </div>
+        </div>}
       </nav>
 
       <div className="main">
         <div className="demo-bar" role="note">
-          <span><b>Demo</b> · sample data, saved in this browser only. Viewing as <b>{me.name}</b>.</span>
+          <span><b>Demo</b> · sample data, saved in this browser only. Viewing as <b>{me.name}</b></span>
           <button onClick={() => { if (confirm('Reset the demo to its sample data? Your changes in this browser are cleared.')) { reset(); navigate('/overview'); toast('Demo reset to the sample data.'); } }}>Reset demo</button>
         </div>
         {!isBuilder && (
@@ -102,17 +141,19 @@ export function App() {
               {(close) => RANGES.map((r) => <button key={r.id} role="menuitemradio" aria-checked={r.id === range.id} onClick={() => { set((st) => ({ ...st, rangeId: r.id })); close(); }}>{r.id === range.id ? '● ' : ''}{r.label}</button>)}
             </MenuButton>
             <span className="btn desk" style={{ cursor: 'default' }}>Compare: {compareLabel(range.range)}</span>
+            <Bell />
             <MenuButton className="btn icon" ariaLabel={`Account: ${me.name}`} label={<Avatar sm m={me} />}>
               {(close) => <>
                 <div style={{ padding: '8px 10px' }}><div style={{ fontWeight: 700 }}>{me.name}</div><div className="cell-sub">{me.role} · {me.email}</div></div>
                 <div className="menu-sep" />
-                <div className="cell-sub" style={{ padding: '4px 10px' }}>Switch person (demo) to see what was shared with them</div>
+                <div className="cell-sub" style={{ padding: '4px 10px' }}>Switch person (demo): teammates, or a client contact to see their portal</div>
                 {s.members.filter((m) => m.id !== me.id).map((m) => (
-                  <button key={m.id} role="menuitem" onClick={() => { set((st) => ({ ...st, userId: m.id, workspaceId: m.workspaces.includes(st.workspaceId) ? st.workspaceId : m.workspaces[0] })); close(); toast(`Now viewing as ${m.name}.`); }}>
-                    <span className="row"><Avatar sm m={m} />{m.name}<span className="cell-sub">{m.role}</span></span></button>
+                  <button key={m.id} role="menuitem" onClick={() => { set((st) => ({ ...st, userId: m.id, workspaceId: m.workspaces.includes(st.workspaceId) ? st.workspaceId : m.workspaces[0] })); close(); toast(`Now viewing as ${m.name}${m.accountId ? ' (client portal)' : ''}.`); if (m.accountId) navigate(accountOf(s, m.accountId)?.kind === 'studio' ? '/billing' : '/approvals'); }}>
+                    <span className="row"><Avatar sm m={m} />{m.name}<span className="cell-sub">{m.accountId ? `${accountOf(s, m.accountId)?.name} · client` : m.role}</span></span></button>
                 ))}
                 <div className="menu-sep" />
-                <button role="menuitem" onClick={() => { close(); navigate('/admin'); }}>Team, workspaces and access</button>
+                <button role="menuitem" onClick={() => { close(); navigate('/notifications'); }}>Notification settings</button>
+                {!portal && <button role="menuitem" onClick={() => { close(); navigate('/admin'); }}>Team, workspaces and access</button>}
               </>}
             </MenuButton>
           </header>
@@ -121,11 +162,9 @@ export function App() {
       </div>
 
       {!isBuilder && <nav className="mtabs" aria-label="Main">
-        <a className="tabi" href="#/overview" aria-current={top === 'overview' ? 'page' : undefined}><span className="sq" />Home</a>
-        <a className="tabi" href="#/campaigns" aria-current={top === 'campaigns' || top === 'create' ? 'page' : undefined}><span className="sq" />Campaigns</a>
+        {(portal ? [['/approvals', 'Approve', counts['/approvals']], ['/messages', 'Messages', counts['/messages']]] : [['/overview', 'Home', 0], ['/campaigns', 'Campaigns', 0]]).map(([to, l, n]) => <a key={to as string} className="tabi" href={`#${to}`} aria-current={`/${top}` === to ? 'page' : undefined}><span className="sq" />{l}{n ? ` · ${n}` : ''}</a>)}
         <button className="askfab" aria-label="Ask Kato" onClick={() => setAsk(true)}><img className="px" src="./kato8-octopus.png" alt="" /></button>
-        <a className="tabi" href="#/creatives" aria-current={top === 'creatives' ? 'page' : undefined}><span className="sq" />Review{inReview ? ` · ${inReview}` : ''}</a>
-        <a className="tabi" href="#/shared" aria-current={top === 'shared' || top === 'assets' ? 'page' : undefined}><span className="sq" />Shared{unseen ? ` · ${unseen}` : ''}</a>
+        {(portal ? [['/billing', 'Billing', counts['/billing']], ['/support', 'Support', counts['/support']]] : [['/creatives', 'Review', inReview], ['/messages', 'Inbox', unreadMsgs]]).map(([to, l, n]) => <a key={to as string} className="tabi" href={`#${to}`} aria-current={`/${top}` === to ? 'page' : undefined}><span className="sq" />{l}{n ? ` · ${n}` : ''}</a>)}
       </nav>}
       {ask && <AskKato onClose={() => setAsk(false)} />}
     </div>

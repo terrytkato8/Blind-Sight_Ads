@@ -8,7 +8,8 @@ import { navigate } from '../lib/router';
 import { campaignAdSets, campaignBudget, displayStatus, memberName, setCampaignBudget, useStore } from '../store';
 import { CampaignTable } from '../components/CampaignTable';
 import { ExportMenu, ShareButton } from '../components/Share';
-import { Avatar, Badge, Delta, Empty, Octo, SidePanel, useIsMobile } from '../components/ui';
+import { Badge, Delta, Empty, Octo, SidePanel, useIsMobile } from '../components/ui';
+import { ThreadView } from '../components/Thread';
 
 export function CampaignDetail({ id }: { id: string }) {
   const { s, set, me, range, toast, log } = useStore();
@@ -16,7 +17,6 @@ export function CampaignDetail({ id }: { id: string }) {
   const c = s.campaigns.find((x) => x.id === id);
   const [level, setLevel] = useState<Level>('Ad sets');
   const [editBudget, setEditBudget] = useState(false);
-  const [comment, setComment] = useState('');
   if (!c) return <div className="page"><Empty title="Campaign not found" action={<a className="btn" href="#/campaigns">All campaigns</a>}>It may have been deleted, or it belongs to another workspace.</Empty></div>;
 
   const asset = s.assets.find((a) => a.id === c.assetId);
@@ -28,7 +28,6 @@ export function CampaignDetail({ id }: { id: string }) {
   const goal = GOALS.find((g) => g.id === c.goal)!;
   const chans = [...new Set(sets.map((a) => CHANNELS.find((ch) => ch.id === a.channel)!.name))];
   const capped = days.filter((d) => d.spend >= budget * 0.98).length;
-  const comments = s.comments.filter((x) => x.key === `campaign:${c.id}`);
   const hasData = cur.spend > 0;
 
   const toggle = () => {
@@ -48,12 +47,6 @@ export function CampaignDetail({ id }: { id: string }) {
     log(`duplicated ${c.name} as a draft`, `/campaigns/${nid}`);
     toast('Duplicated as a draft.');
     navigate(`/campaigns/${nid}`);
-  };
-  const addComment = () => {
-    const t = comment.trim(); if (!t) return;
-    set((x) => ({ ...x, comments: [...x.comments, { id: newId('cm'), key: `campaign:${c.id}`, byId: me.id, text: t, at: Date.now() }] }));
-    log(`commented on ${c.name}: “${t.slice(0, 60)}${t.length > 60 ? '…' : ''}”`, `/campaigns/${c.id}`);
-    setComment('');
   };
 
   const kpis: [string, string, number | null, boolean | null][] = [
@@ -122,10 +115,8 @@ export function CampaignDetail({ id }: { id: string }) {
       </section>
 
       <section className="card">
-        <div className="card-head"><h2 className="h2">Team comments</h2><span className="card-sub">Everyone with access to this campaign sees these.</span></div>
-        {comments.length === 0 && <p className="muted" style={{ margin: 0 }}>No comments yet.</p>}
-        <ul className="feed">{comments.map((x) => <li key={x.id}><Avatar sm m={s.members.find((m) => m.id === x.byId)} /><span className="grow"><b>{memberName(s, x.byId)}</b> <span className="cell-sub">· {ago(x.at)}</span><br />{x.text}</span></li>)}</ul>
-        <div className="row"><input className="input grow" placeholder="Add a comment for the team" value={comment} onChange={(e) => setComment(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addComment(); }} aria-label="Add a comment" /><button className="btn" onClick={addComment} disabled={!comment.trim()}>Post</button></div>
+        <div className="card-head"><h2 className="h2">Messages</h2><span className="card-sub">{c.accountId ? `Shared with ${s.accounts.find((a) => a.id === c.accountId)?.name}. ` : 'Internal. '}Type @ to mention someone; they get an email.</span></div>
+        <ThreadView kind="campaign" refId={c.id} title={c.name} accountId={c.accountId} height={320} />
       </section>
 
       {editBudget && <BudgetPanel campaignId={c.id} onClose={() => setEditBudget(false)} />}

@@ -8,10 +8,18 @@ import { Dialog, Octo } from './ui';
 
 interface Item { label: string; sub: string; to: string; words: string }
 export function AskKato({ onClose }: { onClose: () => void }) {
-  const { s, ws } = useStore();
+  const { s, ws, me } = useStore();
+  const mine = <T extends { accountId?: string }>(x: T) => !me.accountId || x.accountId === me.accountId;
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(0);
-  const items = useMemo<Item[]>(() => [
+  const items = useMemo<Item[]>(() => me.accountId ? [
+    { label: 'What needs my approval?', sub: 'Creatives and SOWs waiting for you', to: '/approvals', words: 'approve approval creative sow' },
+    { label: 'What do we owe?', sub: 'Invoices and prepaid budget', to: '/billing', words: 'invoice pay billing budget prepaid' },
+    { label: 'Show proof of play', sub: 'Screenshots and clips from the game', to: '/insights?tab=proof', words: 'proof screenshot clip play' },
+    { label: 'Open a support ticket', sub: 'Action', to: '/support', words: 'help ticket support issue' },
+    ...s.campaigns.filter((c) => c.workspaceId === ws.id && mine(c)).map((c) => ({ label: c.name, sub: 'Campaign', to: '/messages', words: c.id })),
+    ...s.creatives.filter((c) => c.workspaceId === ws.id && mine(c)).map((c) => ({ label: c.name, sub: `Creative · ${c.review}`, to: `/approvals?c=${c.id}`, words: c.format })),
+  ] : [
     { label: 'Which ads lost CTR this week?', sub: 'Question · opens live creative performance', to: '/creatives?tab=live', words: 'ctr fatigue fatiguing lost drop click creative' },
     { label: 'What is limited by budget?', sub: 'Question · campaigns that need attention', to: '/campaigns?status=Needs%20attention', words: 'budget limited capped attention' },
     { label: 'How is each asset doing?', sub: 'Question · results broken down by asset', to: '/campaigns?level=Assets', words: 'asset product breakdown roas' },
@@ -21,7 +29,7 @@ export function AskKato({ onClose }: { onClose: () => void }) {
     ...s.campaigns.filter((c) => c.workspaceId === ws.id).map((c) => ({ label: c.name, sub: `Campaign · ${c.id}`, to: `/campaigns/${c.id}`, words: c.id })),
     ...s.assets.filter((a) => a.workspaceId === ws.id).map((a) => ({ label: a.name, sub: `Asset · ${a.kind}`, to: `/assets/${a.id}`, words: a.kind })),
     ...s.creatives.filter((c) => c.workspaceId === ws.id).map((c) => ({ label: c.name, sub: `Creative · ${c.review}`, to: `/creatives?c=${c.id}`, words: c.format })),
-  ], [s, ws.id]);
+  ], [s, ws.id, me.accountId]); // eslint-disable-line react-hooks/exhaustive-deps
   const ql = q.toLowerCase().trim();
   const shown = (ql ? items.filter((i) => `${i.label} ${i.sub} ${i.words}`.toLowerCase().includes(ql) || ql.split(/\s+/).every((w) => `${i.label} ${i.words}`.toLowerCase().includes(w))) : items.slice(0, 6)).slice(0, 9);
   const go = (i: Item) => { onClose(); navigate(i.to); };

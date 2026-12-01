@@ -5,7 +5,9 @@ import { ago } from '../lib/format';
 import { navigate, useRoute } from '../lib/router';
 import { decide, memberName, useStore } from '../store';
 import { ShareButton } from '../components/Share';
-import { Avatar, Badge, Dialog, Octo, stepPath, useIsMobile } from '../components/ui';
+import { Badge, Dialog, Octo, stepPath, useIsMobile } from '../components/ui';
+import { InGamePreview, UploadPortal } from '../components/creative';
+import { sendToClient } from './Approvals';
 
 const TONE: Record<CheckTone, { bg: string; dot: string; glyph: string; state: string }> = {
   pass: { bg: '#F2F8F4', dot: '#1A7F4B', glyph: '✓', state: 'Pass' },
@@ -20,7 +22,8 @@ export function checkSummary(c: Creative) {
 }
 const TABS: { id: string; label: string; states: ReviewState[] }[] = [
   { id: 'review', label: 'In review', states: ['In review'] },
-  { id: 'changes', label: 'Changes requested', states: ['Changes requested', 'Rejected'] },
+  { id: 'client', label: 'With advertiser', states: ['Advertiser review'] },
+  { id: 'changes', label: 'Changes requested', states: ['Changes requested', 'Rejected', 'Draft'] },
   { id: 'approved', label: 'Approved', states: ['Approved'] },
   { id: 'live', label: 'Live performance', states: [] },
 ];
@@ -44,7 +47,7 @@ export function Creatives() {
   const queue = mine.filter((c) => tab.states.includes(c.review));
   const [pickId, setPickId] = useState<string | null>(reqC?.id ?? null);
   const cur = queue.find((c) => c.id === pickId) ?? queue[0];
-  const [fmt, setFmt] = useState<Creative['placement'] | null>(null);
+  const [fmt, setFmt] = useState<Creative['placement'] | 'In game' | null>(null);
   const placement = fmt ?? cur?.placement ?? 'Feed';
   const [comment, setComment] = useState('');
   const [upload, setUpload] = useState(false);
@@ -54,10 +57,12 @@ export function Creatives() {
 
   const doDecide = (c: Creative, r: ReviewState) => {
     const before = c.review;
-    set((x) => decide(x, c.id, r));
+    const toClient = r === 'Approved' && !!c.accountId && !!s.accounts.find((a) => a.id === c.accountId)?.brandSafety.requireApproval;
+    if (toClient) r = 'Advertiser review';
+    set((x) => (toClient ? sendToClient(x, c) : decide(x, c.id, r)));
     setDecided((d) => ({ ...d, [c.id]: r }));
     log(`${r === 'Approved' ? 'approved' : r === 'Rejected' ? 'rejected' : 'requested changes to'} “${c.name}”`, `/creatives?c=${c.id}`);
-    toast(`${c.name}: ${r.toLowerCase()}.`, () => set((x) => decide(x, c.id, before)));
+    toast(toClient ? `${c.name}: approved by Kato.8, sent to ${s.accounts.find((a) => a.id === c.accountId)?.name} for their approval.` : `${c.name}: ${r.toLowerCase()}.`, () => set((x) => decide(x, c.id, before)));
     const next = queue.filter((q) => q.id !== c.id)[0];
     setPickId(next?.id ?? null); setFmt(null);
   };
@@ -120,11 +125,11 @@ export function Creatives() {
               <div className="row wrap" style={{ gap: 12 }}>
                 <div className="grow"><h2 className="h2" style={{ fontSize: 20 }}>{cur.name}</h2><span className="small muted">Submitted by {memberName(s, cur.byId)} · <a href={`#/assets/${cur.assetId}`}>{s.assets.find((a) => a.id === cur.assetId)?.name}</a> · <Badge status={cur.review} /></span></div>
                 <ShareButton className="btn sm" spec={{ kind: 'creative', itemId: cur.id, title: cur.name, link: `/creatives?c=${cur.id}` }} />
-                <div className="seg" role="group" aria-label="Placement">{(['Feed', 'Story', 'Search'] as const).map((f) => <button key={f} aria-pressed={placement === f} onClick={() => setFmt(f)}>{f}</button>)}</div>
+                <div className="seg" role="group" aria-label="Placement">{(['Feed', 'Story', 'Search', 'In game'] as const).map((f) => <button key={f} aria-pressed={placement === f} onClick={() => setFmt(f)}>{f}</button>)}</div>
               </div>
               <div className="row" style={{ alignItems: 'flex-start', gap: 20, flexWrap: 'wrap' }}>
                 <div style={{ flex: '1 1 360px', minHeight: 500, borderRadius: 6, background: '#F1ECEE', backgroundImage: 'radial-gradient(#DCCFD4 1px, transparent 1px)', backgroundSize: '16px 16px', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-                  <Preview c={cur} placement={placement} />
+                  {placement === 'In game' ? <div style={{ width: '100%' }}><InGamePreview c={cur} /></div> : <Preview c={cur} placement={placement} />}
                 </div>
                 <div style={{ flex: '1 1 260px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
                   <div className="row"><Octo w={18} h={20} /><h3 className="pixel" style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Kato checks</h3><span className="ml-auto small" style={{ fontWeight: 600, color: checkSummary(cur).color }}>{checkSummary(cur).text}</span></div>
@@ -145,7 +150,7 @@ export function Creatives() {
               </div>
               <div className="row wrap" style={{ gap: 8, paddingTop: 16, borderTop: '1px solid var(--line)' }}>
                 {decided[cur.id] && <span role="status" className="row" style={{ fontWeight: 600 }}>{decided[cur.id]}</span>}
-                {cur.review === 'Approved' ? <a className="btn primary ml-auto" href={`#/create?asset=${cur.assetId}&creative=${cur.id}`}>New campaign with this creative</a> : (
+                {cur.review === 'Advertiser review' ? <a className="btn ml-auto" href={`#/approvals?c=${cur.id}`}>Waiting on the advertiser · open approval</a> : cur.review === 'Approved' ? <a className="btn primary ml-auto" href={`#/create?asset=${cur.assetId}&creative=${cur.id}`}>New campaign with this creative</a> : (
                   <div className="row ml-auto" style={{ gap: 8 }}>
                     <button className="btn danger" onClick={() => doDecide(cur, 'Rejected')}>Reject</button>
                     <button className="btn" onClick={() => doDecide(cur, 'Changes requested')}>Request changes</button>
@@ -173,7 +178,7 @@ export function Creatives() {
           )}
         </div>
       )}
-      {upload && <UploadDialog onClose={() => setUpload(false)} />}
+      {upload && <UploadPortal onClose={() => setUpload(false)} />}
     </div>
   );
 }

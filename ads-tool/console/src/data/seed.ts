@@ -10,6 +10,7 @@ export const dayLabel = (i: number, prev = false) => `${prev ? 'Oct' : 'Nov'} ${
 export const dayIso = (i: number, prev = false) => `2026-${prev ? '10' : '11'}-${String(i + 1).padStart(2, '0')}`;
 
 export const CHANNELS: Channel[] = [
+  { id: 'ingame', name: 'Kato.8 In-game', sub: 'Blind Sight TV, radio, billboards, props', color: '#6D4FC2', connected: true, cpa: 18 },
   { id: 'google', name: 'Google Ads', sub: 'Search, Shopping', color: '#A83A52', connected: true, cpa: 14 },
   { id: 'meta', name: 'Meta', sub: 'Facebook, Instagram', color: '#E57890', connected: true, cpa: 22 },
   { id: 'tiktok', name: 'TikTok', sub: 'In-feed video', color: '#17121A', connected: true, cpa: 25 },
@@ -17,7 +18,6 @@ export const CHANNELS: Channel[] = [
   { id: 'youtube', name: 'YouTube', sub: 'In-stream video', color: '#B45309', connected: true, cpa: 30 },
   { id: 'linkedin', name: 'LinkedIn', sub: 'Sponsored content', color: '#9C8F96', connected: true, cpa: 80 },
   { id: 'snap', name: 'Snapchat', sub: 'Not connected', color: '#000000', connected: false, cpa: 0 },
-  { id: 'pin', name: 'Pinterest', sub: 'Not connected', color: '#000000', connected: false, cpa: 0 },
 ];
 
 export const GOALS: Goal[] = [
@@ -40,6 +40,10 @@ export const MEMBERS: Member[] = [
   { id: 'u_sam', name: 'Sam K.', email: 'sam@kato8.example', role: 'Creative', teams: ['t_creative'], workspaces: ['ws_k8'], color: '#F1ECEE' },
   { id: 'u_alex', name: 'Alex P.', email: 'alex@kato8.example', role: 'Partnerships', teams: ['t_partners'], workspaces: ['ws_k8'], color: '#E8F3EC' },
   { id: 'u_priya', name: 'Priya N.', email: 'priya@kato8.example', role: 'Finance', teams: ['t_finance'], workspaces: ['ws_k8'], color: '#EFE9F7' },
+  // Client contacts: they sign in to the client portal for their own account.
+  { id: 'u_lena', name: 'Lena V.', email: 'lena@lumen.example', role: 'Brand lead, Lumen Audio', teams: [], workspaces: ['ws_k8'], color: '#E7F0FB', accountId: 'acc_lumen' },
+  { id: 'u_omar', name: 'Omar H.', email: 'omar@amryn.example', role: 'Marketing director, Amryn', teams: [], workspaces: ['ws_k8'], color: '#EEF5E6', accountId: 'acc_amryn' },
+  { id: 'u_kai', name: 'Kai M.', email: 'kai@nightowl.example', role: 'Producer, Night Owl Games', teams: [], workspaces: ['ws_k8'], color: '#FFF4D6', accountId: 'acc_nightowl' },
 ];
 
 export const WORKSPACES: Workspace[] = [
@@ -53,6 +57,8 @@ export const ASSETS: Asset[] = [
   { id: 'as_bs', workspaceId: 'ws_k8', name: 'Blind Sight', kind: 'Game', desc: 'Kato.8’s first-person horror game on Steam.', color: '#0E7C86', ownerId: 'u_terry', url: 'store.steampowered.com/app/blind-sight' },
   { id: 'as_studio', workspaceId: 'ws_k8', name: 'Kato.8 Studios', kind: 'Brand', desc: 'The studio brand and official store.', color: '#A83A52', ownerId: 'u_terry', url: 'kato8studios.com' },
   { id: 'as_lic', workspaceId: 'ws_k8', name: 'Character licensing', kind: 'Licensing', desc: 'License Kato.8 characters for toys and apparel.', color: '#DDF1F2', ownerId: 'u_alex', url: 'kato8studios.com/licensing' },
+  { id: 'as_lumen', workspaceId: 'ws_k8', accountId: 'acc_lumen', name: 'Lumen Pro headphones', kind: 'Product', desc: 'Lumen Audio’s noise-cancelling headphones.', color: '#1F3A5F', ownerId: 'u_lena', url: 'lumen.example/pro' },
+  { id: 'as_amryn', workspaceId: 'ws_k8', accountId: 'acc_amryn', name: 'Amryn Gin', kind: 'Product', desc: 'Small-batch gin. Shown to players 21+ only.', color: '#EEF1EA', ownerId: 'u_omar', url: 'amryn.example' },
   { id: 'as_prints', workspaceId: 'ws_terry', name: 'Pixel art prints', kind: 'Product', desc: 'Terry’s signed pixel-art prints.', color: '#FCE8ED', ownerId: 'u_terry', url: 'terry-prints.example' },
 ];
 
@@ -70,6 +76,9 @@ export const CAMPAIGNS: Campaign[] = [
   { id: 'cmp_0C7E3', workspaceId: 'ws_k8', assetId: 'as_plush', name: 'Octo Plush — Shopping', goal: 'sales', status: 'Active', on: true, bid: 'Target ROAS 500%', start: '2026-10-15', ownerId: 'u_mai', pace: 76, audience: aud() },
   { id: 'cmp_W15H1', workspaceId: 'ws_k8', assetId: 'as_bs', name: 'Blind Sight — Wishlist trailer', goal: 'awareness', status: 'Active', on: true, bid: 'Target CPV', start: '2026-10-20', ownerId: 'u_sam', pace: 70, audience: aud(undefined, ['Horror games']) },
   { id: 'cmp_T0001', workspaceId: 'ws_terry', assetId: 'as_prints', name: 'Pixel prints — Holiday', goal: 'sales', status: 'Active', on: true, bid: 'Lowest cost', start: '2026-11-01', ownerId: 'u_terry', pace: 66, audience: aud(['United States'], ['Pixel art', 'Wall art']) },
+  { id: 'cmp_LUM01', workspaceId: 'ws_k8', accountId: 'acc_lumen', dealId: 'deal_lumen_q4', assetId: 'as_lumen', name: 'Lumen Pro — Holiday in-game radio & TV', goal: 'awareness', status: 'Active', on: true, bid: 'Fixed CPM $18', start: '2026-11-01', end: '2026-12-31', ownerId: 'u_jordan', pace: 84, audience: aud(['United States', 'Canada'], ['Horror games']) },
+  { id: 'cmp_AMR01', workspaceId: 'ws_k8', accountId: 'acc_amryn', dealId: 'deal_amryn', assetId: 'as_amryn', name: 'Amryn — Bar shelf takeover (21+)', goal: 'awareness', status: 'Active', on: true, bid: 'Flat sponsorship', start: '2026-11-01', end: '2026-12-31', ownerId: 'u_mai', pace: 91, audience: { locations: ['United States'], ageFrom: 21, ageTo: 65, interests: [], lookalike: false } },
+  { id: 'cmp_K8TV1', workspaceId: 'ws_k8', assetId: 'as_studio', name: 'Kato.8 SLICE — In-game TV', goal: 'awareness', status: 'Active', on: true, bid: 'House ad', start: '2026-11-01', ownerId: 'u_sam', pace: 60, audience: aud() },
 ];
 
 // [id, campaign, channel, name, daily budget, Nov totals: spend, impressions, clicks, conversions, revenue]
@@ -93,6 +102,10 @@ const ADSET_ROWS: Row[] = [
   ['ads_wl1', 'cmp_W15H1', 'youtube', 'Horror & thriller viewers', 250, 5600, 1400000, 7980, 1240, 0],
   ['ads_tp1', 'cmp_T0001', 'meta', 'Pixel art fans', 25, 520, 48000, 890, 31, 1480],
   ['ads_tp2', 'cmp_T0001', 'google', 'Prints — search', 20, 410, 12000, 640, 22, 1210],
+  ['ads_lu1', 'cmp_LUM01', 'ingame', 'Blind Sight — radio & lobby TVs', 300, 6800, 940000, 7100, 520, 0],
+  ['ads_lu2', 'cmp_LUM01', 'youtube', 'Horror gamers 18–34', 200, 4300, 1100000, 6100, 380, 15200],
+  ['ads_am1', 'cmp_AMR01', 'ingame', 'Blind Sight — bar shelf (21+ players)', 250, 5200, 610000, 4100, 0, 0],
+  ['ads_kt1', 'cmp_K8TV1', 'ingame', 'Blind Sight — lobby TVs', 150, 2900, 520000, 3300, 210, 0],
 ];
 export const ADSETS: AdSet[] = ADSET_ROWS.map(([id, campaignId, channel, name, dailyBudget]) => ({ id, campaignId, channel, name, dailyBudget, on: true }));
 
@@ -131,6 +144,13 @@ export const CREATIVES: Creative[] = [
   { id: 'cr_reel25', workspaceId: 'ws_k8', assetId: 'as_studio', name: 'Studio Showreel 2025', format: 'Video 16:9', placement: 'Feed', art: '#A83A52', artInk: '#FFFFFF', headline: 'Made by Kato.8', body: 'A year of games and worlds.', cta: 'Watch', channels: ['youtube'], byId: 'u_sam', submitted: '9w', review: 'Approved', checks: passAll('1920 × 1080, 20 s.') },
   { id: 'cr_lic1', workspaceId: 'ws_k8', assetId: 'as_lic', name: 'Licensing one-pager', format: 'Image 1.91:1', placement: 'Feed', art: '#DDF1F2', artInk: '#17121A', headline: 'Put the octopus on your shelf', body: 'License Kato.8 characters for toys and apparel.', cta: 'Get the deck', channels: ['linkedin'], byId: 'u_alex', submitted: '3w', review: 'Approved', checks: passAll('1200 × 627 JPG.') },
   { id: 'cr_print', workspaceId: 'ws_terry', assetId: 'as_prints', name: 'Signed print — gift', format: 'Image 4:5', placement: 'Feed', art: '#FCE8ED', artInk: '#17121A', headline: 'A pixel print they’ll keep', body: 'Signed, numbered, ships in a tube.', cta: 'Shop prints', channels: ['meta', 'google'], byId: 'u_terry', submitted: '4w', review: 'Approved', checks: passAll('1080 × 1350 JPG.') },
+  // Client creatives for in-game placements
+  { id: 'cr_lumtv', workspaceId: 'ws_k8', accountId: 'acc_lumen', assetId: 'as_lumen', name: 'Lumen Pro — 15s lobby TV spot', format: 'Video 16:9', placement: 'Feed', art: '#1F3A5F', artInk: '#FFFFFF', headline: 'Hear everything', body: 'Lumen Pro. Noise-cancelling for the moments that matter.', cta: 'Learn more', channels: ['ingame', 'youtube'], byId: 'u_sam', submitted: '1d', review: 'Advertiser review', ageGate: 'All ages', checks: passAll('1920 × 1080 MP4, 15 s, 18 MB.'),
+    versions: [{ v: 1, at: Date.now() - 5 * 864e5, byId: 'u_sam', note: 'First cut', file: { name: 'lumen-pro-15s-v1.mp4', type: 'video/mp4', size: 19800000, w: 1920, h: 1080, duration: 15 } }, { v: 2, at: Date.now() - 864e5, byId: 'u_sam', note: 'Brighter end card, logo 10% larger', file: { name: 'lumen-pro-15s-v2.mp4', type: 'video/mp4', size: 18100000, w: 1920, h: 1080, duration: 15 } }] },
+  { id: 'cr_lumradio', workspaceId: 'ws_k8', accountId: 'acc_lumen', assetId: 'as_lumen', name: 'Lumen Pro — 20s radio spot', format: 'Audio 20s', placement: 'Feed', art: '#2B4C7E', artInk: '#FFFFFF', headline: 'Lumen Pro', body: 'Heard on Blind Sight’s in-game radio.', cta: 'Listen', channels: ['ingame'], byId: 'u_jordan', submitted: '5w', review: 'Approved', ageGate: 'All ages', checks: passAll('MP3, 20 s, −16 LUFS.') },
+  { id: 'cr_amrbb', workspaceId: 'ws_k8', accountId: 'acc_amryn', assetId: 'as_amryn', name: 'Amryn — bottle label (bar shelf)', format: 'Image 2048×640', placement: 'Feed', art: '#EEF1EA', artInk: '#17121A', headline: 'Amryn', body: 'Small-batch gin. Please drink responsibly.', cta: 'Find a bar', channels: ['ingame'], byId: 'u_sam', submitted: '4w', review: 'Approved', ageGate: 'Alcohol 21+', thumb: './media/amryn-label.jpg', media: './media/amryn-label.jpg', checks: [tone('pass', 'Specs', '2048 × 640 JPG, 241 KB. Fits the bottle label UVs.'), tone('pass', 'Age gate', 'Alcohol 21+: served only to verified 21+ players.'), tone('pass', 'Brand safety', 'Not shown near minors or in the school level.')] },
+  { id: 'cr_amrpost', workspaceId: 'ws_k8', accountId: 'acc_amryn', assetId: 'as_amryn', name: 'Amryn — winter bar poster', format: 'Image 2:3', placement: 'Feed', art: '#DDE6D8', artInk: '#17121A', headline: 'Winter, distilled', body: 'Amryn Gin.', cta: 'Find a bar', channels: ['ingame'], byId: 'u_sam', submitted: 'now', review: 'Draft', ageGate: 'Alcohol 21+', checks: [tone('warn', 'Specs', 'Poster is 1000 × 1400; the bar wall frame wants 1024 × 1536.')] },
+  { id: 'cr_slice', workspaceId: 'ws_k8', assetId: 'as_studio', name: 'Kato.8 SLICE — TV spot', format: 'Video 9:16', placement: 'Story', art: '#17121A', artInk: '#FFFFFF', headline: 'Kato.8 SLICE', body: 'Now on every TV in Blind Sight.', cta: 'Watch', channels: ['ingame'], byId: 'u_sam', submitted: '3w', review: 'Approved', ageGate: 'All ages', thumb: './media/clip-poster.jpg', media: './media/kato8-slice-clip.mp4', checks: passAll('360 × 640 MP4 (web encode).') },
 ];
 
 // Which creatives each ad set runs: [ad set, creative, weight]
@@ -142,6 +162,7 @@ const AD_ROWS: [string, string, number][] = [
   ['ads_pp1', 'cr_ppstill', 1], ['ads_pp2', 'cr_ppstill', 2], ['ads_pp2', 'cr_loop', 1],
   ['ads_bl1', 'cr_bstrailer', 1], ['ads_bl2', 'cr_bstrailer', 2], ['ads_bl2', 'cr_bsstill', 1], ['ads_bl3', 'cr_bstrailer', 1],
   ['ads_sh1', 'cr_gift', 1], ['ads_wl1', 'cr_bstrailer', 1], ['ads_tp1', 'cr_print', 1], ['ads_tp2', 'cr_print', 1],
+  ['ads_lu1', 'cr_lumradio', 2], ['ads_lu1', 'cr_lumtv', 1], ['ads_lu2', 'cr_lumtv', 1], ['ads_am1', 'cr_amrbb', 1], ['ads_kt1', 'cr_slice', 1],
 ];
 export const ADS: Ad[] = AD_ROWS.map(([adSetId, creativeId, weight], i) => ({
   id: `ad_${String(i + 1).padStart(3, '0')}`, adSetId, creativeId, weight, on: true,
