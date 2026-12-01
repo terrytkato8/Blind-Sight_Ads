@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blind Sight Playtest</title>
+<style>
+  /* One dark game look: warm bone ink on near-black, cyan for what the Hunter hears, amber for loud noise, red for danger. */
+  :root { color-scheme: dark; --bg: #0b0a09; --ink: #efe9df; --muted: #a9a294; --panel: rgba(16, 15, 13, 0.84); --line: rgba(255,255,255,.1);
+    --cyan: #5fd4e6; --amber: #f0a43a; --danger: #e5533f; --ok: #46c287; --accent: #d9c7a3;
+    --display: "Big Shoulders Display", "Arial Narrow", system-ui, sans-serif; --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 13px/1.45 var(--body); overflow: hidden; }
+  #stage { position: fixed; inset: 0; background: #000; }
+  #css3d, #webgl { position: absolute; inset: 0; }
+  #css3d { z-index: 0; } #webgl { z-index: 1; }
+  #webgl canvas { display: block; }
+  body.hunter #webgl canvas { filter: saturate(0.2) brightness(1.15); }
+  .hud { position: fixed; z-index: 4; pointer-events: none; }
+  #crosshair { left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: rgba(255,255,255,.85); box-shadow: 0 0 0 2px rgba(0,0,0,.45); }
+  #prompt { left: 50%; top: calc(50% + 28px); transform: translateX(-50%); background: var(--panel); padding: 6px 10px; border-radius: 6px; display: none; white-space: nowrap; }
+  #top { left: 50%; top: max(14px, env(safe-area-inset-top, 0px)); transform: translateX(-50%); display: flex; gap: 10px; align-items: stretch; }
+  .chip { background: var(--panel); border-radius: 8px; padding: 6px 12px; display: grid; gap: 1px; text-align: center; min-width: 74px; }
+  .chip b { font: 600 22px/1 var(--display); letter-spacing: .03em; font-variant-numeric: tabular-nums; }
+  .chip span { color: var(--muted); font-size: 10px; letter-spacing: .12em; text-transform: uppercase; }
+  #phase { left: 50%; top: 92px; transform: translateX(-50%); font: 600 15px var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); text-shadow: 0 1px 6px #000; }
+  #me { left: max(16px, env(safe-area-inset-left, 0px)); bottom: 16px; background: var(--panel); border-radius: 10px; padding: 10px 12px; min-width: 210px; display: grid; gap: 6px; }
+  #me .lbl { color: var(--muted); font-size: 10px; letter-spacing: .12em; text-transform: uppercase; }
+  .meter { display: flex; gap: 3px; }
+  .meter i { flex: 1; height: 7px; border-radius: 2px; background: rgba(255,255,255,.12); }
+  .meter i.on { background: var(--cyan); } .meter i.on.loud { background: var(--amber); } .meter i.on.max { background: var(--danger); }
+  #keys { right: max(16px, env(safe-area-inset-right, 0px)); bottom: 16px; background: var(--panel); border-radius: 10px; padding: 10px 12px; max-width: 300px; color: var(--muted); }
+  #keys b { color: var(--ink); font-weight: 600; }
+  #feed { left: max(16px, env(safe-area-inset-left, 0px)); top: 16px; display: grid; gap: 4px; max-width: 320px; }
+  #feed div { background: var(--panel); border-radius: 6px; padding: 4px 9px; animation: fade 5s forwards; }
+  @keyframes fade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+  #vignette { position: fixed; inset: 0; z-index: 3; pointer-events: none; display: none;
+    background: radial-gradient(ellipse at 50% 50%, transparent 0 30%, rgba(0,0,0,.45) 55%, rgba(0,0,0,.85) 80%); }
+  body.hunter #vignette { display: block; }
+  #flash { position: fixed; inset: 0; z-index: 3; pointer-events: none; background: #fff; opacity: 0; transition: opacity .25s; }
+  #hit { position: fixed; inset: 0; z-index: 3; pointer-events: none; box-shadow: inset 0 0 160px rgba(229,83,63,.0); transition: box-shadow .3s; }
+  /* ad measurement panel (Tab) */
+  #ads { right: max(16px, env(safe-area-inset-right, 0px)); top: 16px; width: 330px; background: var(--panel); border-radius: 10px; padding: 10px 12px; display: none; }
+  body.showads #ads { display: block; }
+  #ads h2 { margin: 0 0 6px; font: 600 12px var(--body); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .pl { border-top: 1px solid var(--line); padding-top: 6px; margin-top: 6px; }
+  .row { display: flex; justify-content: space-between; gap: 8px; }
+  .badge { display: inline-flex; align-items: center; gap: 5px; padding: 0 7px; border-radius: 999px; font-size: 11px; background: rgba(255,255,255,.08); white-space: nowrap; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+  .stats { display: grid; grid-template-columns: repeat(4, auto); gap: 1px 10px; font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); }
+  #adpill { right: max(16px, env(safe-area-inset-right, 0px)); top: 16px; background: var(--panel); border-radius: 999px; padding: 3px 10px; color: var(--muted); }
+  body.showads #adpill { display: none; }
+  /* menus */
+  .screen { position: fixed; inset: 0; z-index: 6; display: grid; place-items: center; background: rgba(6,6,5,.78); padding: 16px; overflow: auto; }
+  .screen[hidden] { display: none; }
+  .card { background: #16140f; border: 1px solid var(--line); border-radius: 14px; padding: 22px 24px; width: min(560px, 100%); box-sizing: border-box; }
+  .card h1 { font: 700 44px/0.95 var(--display); letter-spacing: .02em; margin: 0 0 4px; text-transform: uppercase; }
+  .card h1 em { font-style: normal; color: var(--cyan); }
+  .card .sub { color: var(--muted); margin: 0 0 14px; max-width: 62ch; }
+  .roles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+  .role { text-align: left; background: #1e1b15; border: 1px solid var(--line); border-radius: 10px; padding: 12px; color: var(--ink); cursor: pointer; font: inherit; }
+  .role:hover, .role:focus-visible { border-color: var(--accent); outline: none; }
+  .role b { display: block; font: 600 20px var(--display); letter-spacing: .05em; text-transform: uppercase; margin-bottom: 4px; }
+  .role.hider b { color: var(--ok); } .role.hunter b { color: var(--danger); }
+  .role span { color: var(--muted); font-size: 12px; }
+  .consent { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 12px; }
+  .fine { color: var(--muted); font-size: 11.5px; margin-top: 10px; }
+  table.res { width: 100%; border-collapse: collapse; margin: 10px 0 4px; font-variant-numeric: tabular-nums; }
+  table.res td, table.res th { padding: 5px 4px; border-bottom: 1px solid var(--line); text-align: left; }
+  table.res th { color: var(--muted); font-weight: 500; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+  table.res td:last-child, table.res th:last-child { text-align: right; }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .btn { background: var(--accent); color: #15120c; border: 0; border-radius: 8px; padding: 9px 16px; font-weight: 600; cursor: pointer; font: 600 13px var(--body); }
+  .btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  .btn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+  .preview-only { display: none; } body.preview .preview-only { display: block; }
+  @media (max-width: 640px) { .roles { grid-template-columns: 1fr; } #keys, #ads { display: none !important; } #me { min-width: 0; } .card h1 { font-size: 34px; } }
+  @media (prefers-reduced-motion: reduce) { #feed div { animation: none; } }
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700&family=Inter:wght@400;500;600&display=swap">
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }</script>
+</head>
+<body>
+<div id="stage"><div id="css3d"></div><div id="webgl"></div></div>
+<div id="vignette"></div><div id="flash"></div><div id="hit"></div>
+<div id="crosshair" class="hud"></div>
+<div id="prompt" class="hud"></div>
+<div id="top" class="hud">
+  <div class="chip"><b id="tClock">4:30</b><span>Time</span></div>
+  <div class="chip"><b id="tHiders">4</b><span>Hiders left</span></div>
+  <div class="chip"><b id="tAmmo">3</b><span>Hunter ammo</span></div>
+</div>
+<div id="phase" class="hud"></div>
+<div id="feed" class="hud"></div>
+<div id="me" class="hud"></div>
+<div id="keys" class="hud"></div>
+<div id="adpill" class="hud">Tab · ad measurement</div>
+<div id="ads" class="hud">
+  <h2>Ad measurement (live)</h2>
+  <div id="placements"></div>
+  <div class="pl"><div class="stats" id="adstats"></div></div>
+  <div class="muted preview-only" style="margin-top:6px">Preview: events are measured and accepted in this page only.</div>
+</div>
+
+<div id="menu" class="screen">
+  <div class="card">
+    <h1>Blind <em>Sight</em></h1>
+    <p class="sub">Blackout round in the apartment. The Hunter can barely see past arm's length but hears every step, door and thrown can.
+      Hiders survive the clock to split the pot. Playtest the two ads from the Unreal ads branch: the Kato.8 Studios TV in the lounge
+      (each time it is switched on it plays the next scheduled ad: the SLICE video or the Kato.8 YouTube channel) and the Amryn wine bottle on the kitchen island.</p>
+    <div class="roles">
+      <button class="role hider" id="playHider"><b>Play Hider</b><span>Hide with three bots from an AI Hunter. Crouch to stay quiet, throw cans to mislead, switch on the TV to pull the Hunter away.</span></button>
+      <button class="role hunter" id="playHunter"><b>Play Hunter</b><span>Nearly blind. Follow the sound pings, Pulse to reveal nearby Hiders through walls, and make three bullets count.</span></button>
+    </div>
+    <div class="consent">
+      <label><input type="checkbox" id="cAnalytics" checked> Allow analytics</label>
+      <label><input type="checkbox" id="cTracking" checked> Allow ad tracking (reach and frequency)</label>
+    </div>
+    <p class="fine">Keyboard and mouse. Click the scene to capture the mouse, or drag to look.
+      <span class="preview-only" style="display:inline">This preview runs entirely in your browser; ad events stay in the page.</span></p>
+  </div>
+</div>
+<div id="pause" class="screen" hidden>
+  <div class="card">
+    <h1>Paused</h1>
+    <p class="sub">The ad SDK stops counting time while this menu covers the scene.</p>
+    <div class="btns"><button class="btn" id="resume">Resume</button><button class="btn ghost" id="quit">Quit to menu</button></div>
+  </div>
+</div>
+<div id="results" class="screen" hidden>
+  <div class="card">
+    <h1 id="rTitle">Round over</h1>
+    <p class="sub" id="rSub"></p>
+    <table class="res"><thead><tr><th>Player</th><th>Role</th><th>Outcome</th><th>Points</th></tr></thead><tbody id="rBody"></tbody></table>
+    <p class="fine" id="rAds"></p>
+    <div class="btns"><button class="btn" id="again">Play again</button><button class="btn ghost" id="swap">Switch role</button><button class="btn ghost" id="toMenu">Menu</button></div>
+  </div>
+</div>
+<script type="module" src="./game.js"></script>
+</body>
+</html>
