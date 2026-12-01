@@ -50,3 +50,8 @@ npx vercel docs --prod
 Repository **Settings → Pages → Build and deployment → Deploy from a branch → `main` / `/docs`**.
 
 **Visibility:** if this repository is public, the Pages site is public too, including pricing and draft contracts. Keep the repository private (GitHub Pages on private repositories needs a paid plan), or host the site somewhere access-controlled.
+
+## In-game ads tool
+
+`ads-tool/` holds the Kato.8 in-game ads tool for Blind Sight: the backend (Node), the dashboard (React), the Unreal
+plugin and a static demo in `ads-tool/demo/`. See `ads-tool/README.md`. `build.py` does not touch it.

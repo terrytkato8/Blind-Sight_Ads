@@ -13,6 +13,12 @@ assets/kato8/              Kato.8 Studios SLICE video (web encode) and poster, f
 docs/NOTES.md              Decisions, deviations from the product docs, and assumptions
 ```
 
+## Live demo (no server)
+
+`demo/` is a static copy of the dashboard on recorded sample data: open it on any static host and pick "Explore as the
+studio" or "Explore as an advertiser". Deploy with `npx vercel demo --prod` from this folder, or GitHub Pages.
+How it is built and refreshed: `tools/static-demo/README.md`.
+
 ## Run it locally
 
 Needs Node 22.5 or later (uses the built-in `node:sqlite`).
