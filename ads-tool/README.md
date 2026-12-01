@@ -7,6 +7,7 @@ First integration: **Blind Sight** (Unreal Engine), with product placements and 
 unreal/Plugins/InGameAds   Unreal plugin: measurement, ad playback, signed event upload   (not compiled yet)
 backend/                   Event ingestion API, storage, metric aggregation, ad decisions, management and reporting APIs
 dashboard/                 Dashboard (React): reporting, the asset library (Assets) and run schedules (Schedule)
+console/                   Kato.8 Ads console (React): cross-channel campaigns, assets, creative review, builder; sample data (see console/README.md)
 tv/tv-player.html          Page the in-game TV loads in its web browser widget: HTML5 video (?src=) or a YouTube playlist (?list=)
 assets/amryn/              Amryn label generator, label texture and the bottle model (.glb) for Unreal
 assets/kato8/              Kato.8 Studios SLICE video (web encode) and poster, filed in the asset library by the seed
