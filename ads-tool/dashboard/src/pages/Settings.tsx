@@ -15,13 +15,23 @@ export function Settings() {
   const [tab, setTab] = useState<Tab>((pageArg as Tab) || 'layout');
   const [target, setTarget] = useState<string | null>(me.account?.account_id ?? null);
   useEffect(() => { if (pageArg) setTab(pageArg as Tab); }, [pageArg]);
-  const tabs: [Tab, string][] = [['layout', 'Your dashboard'], ['profile', 'Profile'], ['branding', 'Branding'], ['members', 'Members']];
-  if (platformStaff) tabs.push(['accounts', 'Company accounts']);
+  const tabs: [Tab, string, string, string][] = [
+    ['layout', 'Your dashboard', 'Widgets, menu order and theme', '▦'],
+    ['profile', 'Profile', 'Your name, email and password', '☺'],
+    ['branding', 'Branding', 'Company logo and sign-in page', '◑'],
+    ['members', 'Members', 'Invite people and set roles', '⚇'],
+  ];
+  if (platformStaff) tabs.push(['accounts', 'Company accounts', 'Advertiser accounts on Kato.8', '▤']);
   const own = target === me.account?.account_id;
   return (
     <>
-      <div className="tabs" role="tablist">
-        {tabs.map(([k, label]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{label}</button>)}
+      <div className="settings-tabs" role="tablist" aria-label="Settings sections">
+        {tabs.map(([k, label, desc, icon]) => (
+          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>
+            <span className="settings-tab-icon" aria-hidden>{icon}</span>
+            <span><span className="settings-tab-label">{label}</span><span className="settings-tab-desc">{desc}</span></span>
+          </button>
+        ))}
       </div>
       {isDemo && tab !== 'layout' && <div className="notice">The demo is read-only here. Sign in with a company account to change these settings.</div>}
       {!own && (tab === 'branding' || tab === 'members') && target && (

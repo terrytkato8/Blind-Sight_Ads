@@ -60,7 +60,7 @@ export function Finance() {
               </label>
             ))}
           </div>
-          <label className="toggle" style={{ marginTop: 12, fontSize: 13 }}><input type="checkbox" checked={streams} onChange={(e) => setStreams(e.target.checked)} /> Count ads seen on Twitch, Kick and YouTube streams (sample data)</label>
+          <label className="toggle" style={{ marginTop: 20, fontSize: 14, display: 'flex', alignItems: 'center', gap: 10 }}><input type="checkbox" checked={streams} onChange={(e) => setStreams(e.target.checked)} /> Count ads seen on Twitch, Kick and YouTube streams (sample data)</label>
         </Card>
       </div>
 
