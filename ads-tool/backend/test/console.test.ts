@@ -296,3 +296,44 @@ test('production refuses the sample data and the dev password', async () => {
   const r = await app.inject({ method: 'POST', url: '/v1/console/auth/login', payload: { email: 'owner@studio.example', password: 'a-long-first-password' } });
   assert.equal(r.statusCode, 200);
 });
+
+test('rate card: Finance and admins change prices; clients see the card and only their own rates', async () => {
+  const { act, call, state } = await setup();
+  const card = state().rateCard;
+  const items = card.items.map((i) => (i.id === 'rc_tv' ? { ...i, rate: 20 } : i));
+  assert.equal((await act(JORDAN, 'setRateCard', { items, tiers: card.tiers })).statusCode, 403, 'not finance');
+  assert.equal((await act(LENA, 'setRateCard', { items, tiers: card.tiers })).statusCode, 403);
+  assert.equal((await act(PRIYA, 'setRateCard', { items, tiers: card.tiers })).statusCode, 200);
+  assert.equal(state().rateCard.items.find((i) => i.id === 'rc_tv')!.rate, 20);
+  assert.ok(state().audit.some((a) => a.action === 'Changed rate card' && a.target.includes('$18 → $20')));
+  assert.equal((await act(PRIYA, 'setAccountRates', { accountId: 'acc_amryn', rates: { discount: 0.12, overrides: { rc_shelf: 11000 } } })).statusCode, 200);
+  assert.equal(state().accounts.find((a) => a.id === 'acc_amryn')!.rates!.overrides.rc_shelf, 11000);
+  assert.ok(state().notifications.some((n) => n.userId === 'u_omar' && n.text.includes('rates')), 'the advertiser is told');
+  assert.equal((await act(PRIYA, 'setAccountRates', { accountId: 'acc_k8games', rates: { discount: 0.1, overrides: {} } })).statusCode, 400, 'studios have a share, not rates');
+  const lena = (await call(LENA, 'GET', '/v1/console/state')).json().state;
+  assert.ok(lena.rateCard.items.length && lena.accounts.find((a: any) => a.id === 'acc_lumen').rates.overrides.rc_tv === 17);
+  assert.ok(!JSON.stringify(lena).includes('11000'), 'other advertisers’ prices stay private');
+});
+
+test('revenue share: new deals use it; optionally re-prices scheduled payouts only', async () => {
+  const { act, state } = await setup();
+  const paid = state().payouts.find((p) => p.id === 'po_k8_oct')!;
+  assert.equal((await act(LENA, 'setRevShare', { accountId: 'acc_k8games', share: 0.9, applyToScheduled: true })).statusCode, 403);
+  assert.equal((await act(PRIYA, 'setRevShare', { accountId: 'acc_k8games', share: 0.75, applyToScheduled: true })).statusCode, 200);
+  const s = state(), nov = s.payouts.find((p) => p.id === 'po_k8_nov')!;
+  assert.equal(nov.share, 0.75); assert.equal(nov.net, Math.round(nov.gross * 0.75));
+  assert.deepEqual(s.payouts.find((p) => p.id === 'po_k8_oct'), paid, 'paid payouts never change');
+  assert.equal((await act(LENA, 'approveSow', { id: 'deal_lumen_q1' })).statusCode, 200);
+  assert.ok(state().payouts.filter((p) => p.dealId === 'deal_lumen_q1').every((p) => p.share === 0.75), 'new deals use the new share');
+});
+
+test('effective rates: negotiated price, then the bigger of account discount and volume tier', async () => {
+  const { state } = await setup();
+  const { effectiveRate, rateCardOf } = await import('../src/console/core.js');
+  const s = state(), tv = rateCardOf(s).items.find((i) => i.id === 'rc_tv')!, radio = rateCardOf(s).items.find((i) => i.id === 'rc_radio')!, poster = rateCardOf(s).items.find((i) => i.id === 'rc_poster')!;
+  assert.equal(effectiveRate(s, 'acc_lumen', tv, 200000).rate, 17, 'negotiated beats any tier');
+  assert.equal(effectiveRate(s, 'acc_lumen', radio).source, 'negotiated');
+  assert.equal(effectiveRate(s, 'acc_amryn', poster, 1000).rate, 8, 'card');
+  assert.deepEqual([effectiveRate(s, 'acc_amryn', poster, 60000).rate, effectiveRate(s, 'acc_amryn', poster, 60000).source], [7.2, 'volume']);
+  assert.deepEqual([effectiveRate(s, 'acc_fizz', poster, 30000).rate, effectiveRate(s, 'acc_fizz', poster, 30000).source], [7.2, 'discount'], '10% account discount beats the 5% tier');
+});

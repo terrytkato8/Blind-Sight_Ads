@@ -8,6 +8,7 @@ import { ThreadView } from '../components/Thread';
 import { KIND_LABEL } from '../components/Notifications';
 import { Avatar, Empty, Switch } from '../components/ui';
 import { SowDoc } from './Deals';
+import { AccountRatesEditor, RevShareEditor } from './Rates';
 
 const ROLES: AccountRole[] = ['Owner', 'Admin', 'Buyer', 'Approver', 'Finance', 'Viewer'];
 
@@ -66,7 +67,7 @@ export function AccountDetail({ id }: { id: string }) {
         <a className="btn" href="#/billing">Billing</a>{a.kind === 'advertiser' && <a className="btn" href="#/deals">Deals</a>}
       </div>
       <div role="tablist" className="tabs" style={{ borderBottom: '1px solid var(--line)', overflowX: 'auto' }}>
-        {([['people', 'People and roles'], ['contracts', `Contracts · ${a.contracts.length}`], ['safety', 'Brand safety'], ['messages', 'Messages']] as const).map(([k, l]) => <button key={k} role="tab" className="tab" aria-selected={tab === k} onClick={() => navigate(`/accounts/${a.id}?tab=${k}`)}>{l}</button>)}
+        {([['people', 'People and roles'], [a.kind === 'studio' ? 'share' : 'rates', a.kind === 'studio' ? 'Revenue share' : 'Rates'], ['contracts', `Contracts · ${a.contracts.length}`], ['safety', 'Brand safety'], ['messages', 'Messages']] as const).map(([k, l]) => <button key={k} role="tab" className="tab" aria-selected={tab === k} onClick={() => navigate(`/accounts/${a.id}?tab=${k}`)}>{l}</button>)}
       </div>
 
       {tab === 'people' && <>
@@ -113,6 +114,8 @@ export function AccountDetail({ id }: { id: string }) {
         </section>
       )}
 
+      {tab === 'rates' && a.kind === 'advertiser' && <AccountRatesEditor accountId={a.id} />}
+      {tab === 'share' && a.kind === 'studio' && <section className="card"><div className="card-head"><div><h2 className="h2">Revenue share</h2><span className="card-sub">{me.accountId ? 'Your share of what each deal in your games earns. Contact Kato.8 to change it.' : 'The share of each deal’s revenue paid to this studio.'}</span></div></div><RevShareEditor accountId={a.id} /></section>}
       {tab === 'messages' && <section className="card"><ThreadView kind="account" refId={a.id} title={a.name} accountId={a.id} height={480} /></section>}
     </div>
   );

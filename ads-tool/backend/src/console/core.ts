@@ -3,6 +3,8 @@ export * from '../../../console/src/core/state.js';
 export * from '../../../console/src/core/actions.js';
 export * from '../../../console/src/core/specs.js';
 export * from '../../../console/src/core/xlsx.js';
+export * from '../../../console/src/core/rates.js';
+export * from '../../../console/src/core/forecast.js';
 export * from '../../../console/src/data/types.js';
 export {
   accountOf, audit, can, dealTotal, notify, payInvoice, peopleWith, roleOf, sendEmail, settleAch, signEnvelope, declineEnvelope, statementSheet, topUp, sendReport, TODAY,

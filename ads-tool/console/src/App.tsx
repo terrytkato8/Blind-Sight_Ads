@@ -22,20 +22,22 @@ import { CalendarPage } from './pages/Calendar';
 import { ReportsPage } from './pages/Reports';
 import { AccountsPage, AccountDetail, NotificationsPage } from './pages/Accounts';
 import { Bell } from './components/Notifications';
+import { RatesPage } from './pages/Rates';
+import { ForecastPage } from './pages/Forecast';
 import { accountOf } from './ops';
 
 type NavItem = { to: string; label: string } | { sep: string };
 const NAV: NavItem[] = [
-  { to: '/overview', label: 'Overview' }, { to: '/campaigns', label: 'Campaigns' }, { to: '/assets', label: 'Assets' }, { to: '/calendar', label: 'Calendar' },
+  { to: '/overview', label: 'Overview' }, { to: '/campaigns', label: 'Campaigns' }, { to: '/assets', label: 'Assets' }, { to: '/forecast', label: 'Forecast' }, { to: '/calendar', label: 'Calendar' },
   { sep: 'Creative' }, { to: '/creatives', label: 'Creative review' }, { to: '/approvals', label: 'Client approvals' }, { to: '/gallery', label: 'Asset gallery' },
-  { sep: 'Deals and money' }, { to: '/deals', label: 'Deals' }, { to: '/billing', label: 'Billing' }, { to: '/accounts', label: 'Accounts' },
+  { sep: 'Deals and money' }, { to: '/deals', label: 'Deals' }, { to: '/rates', label: 'Rate card' }, { to: '/billing', label: 'Billing' }, { to: '/accounts', label: 'Accounts' },
   { sep: 'Team' }, { to: '/messages', label: 'Messages' }, { to: '/support', label: 'Support' }, { to: '/shared', label: 'Shared' },
   { to: '/insights', label: 'Insights & reports' }, { to: '/admin', label: 'Team & admin' },
 ];
 // Advertiser and studio contacts get the client portal: only their own account's work.
 const PORTAL_ADV: NavItem[] = [
   { to: '/approvals', label: 'Approvals' }, { to: '/messages', label: 'Messages' }, { to: '/deals', label: 'Deals and IOs' }, { to: '/billing', label: 'Billing' },
-  { to: '/insights', label: 'Reports and proof' }, { to: '/calendar', label: 'Calendar' }, { to: '/gallery', label: 'Creatives' }, { to: '/support', label: 'Support' }, { to: '/accounts', label: 'Account' },
+  { to: '/insights', label: 'Reports and proof' }, { to: '/forecast', label: 'Spend forecast' }, { to: '/calendar', label: 'Calendar' }, { to: '/gallery', label: 'Creatives' }, { to: '/support', label: 'Support' }, { to: '/accounts', label: 'Account' },
 ];
 const PORTAL_STUDIO: NavItem[] = [
   { to: '/billing', label: 'Payouts' }, { to: '/deals', label: 'Deals' }, { to: '/messages', label: 'Messages' }, { to: '/calendar', label: 'Calendar' }, { to: '/insights', label: 'Proof of play' }, { to: '/support', label: 'Support' }, { to: '/accounts', label: 'Account' },
@@ -85,6 +87,8 @@ export function App() {
     case 'insights': page = <ReportsPage />; break;
     case 'accounts': page = route.parts[1] && !portal ? <AccountDetail id={route.parts[1]} /> : <AccountsPage />; break;
     case 'notifications': page = <NotificationsPage />; break;
+    case 'rates': page = <RatesPage />; break;
+    case 'forecast': page = <ForecastPage />; break;
     default: page = <NotDesigned which={top} />;
   }
   const isBuilder = top === 'create';

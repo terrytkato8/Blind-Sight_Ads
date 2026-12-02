@@ -72,6 +72,8 @@ export interface ContractDoc { id: string; kind: 'MSA' | 'SOW' | 'IO' | 'Amendme
 export interface Account {
   id: string; workspaceId: string; name: string; kind: 'advertiser' | 'studio'; color: string; billingEmail: string; logo?: string;
   paymentTerms: 'Prepaid' | 'Net 30'; revShare?: number; games?: string[]; rating?: string;
+  /** Negotiated pricing for an advertiser: a discount off the rate card and/or a price per placement (rate card item id). */
+  rates?: { discount: number; overrides: Record<string, number>; minSpend?: number; notes?: string };
   brandSafety: BrandSafety; roles: Record<string, AccountRole>; contracts: ContractDoc[];
 }
 export interface DealLine { id: string; placement: string; format: string; pricing: 'CPM' | 'Flat'; units: number; rate: number }

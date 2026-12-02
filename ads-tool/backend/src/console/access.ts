@@ -48,6 +48,7 @@ export function viewFor(s: State, me: Member, workspaceId?: string): State {
     schedules: own(s.schedules), proof: own(s.proof),
     emails: s.emails.filter((e) => e.to.includes(me.email)),
     audit: s.audit.filter((a) => a.accountId === acc).slice(0, 300),
+    rateCard: { items: s.rateCard.items, tiers: s.rateCard.tiers },
   };
 }
 
@@ -136,6 +137,12 @@ export function guard(name: ActionName, s: State, me: Member, args: any, provide
     case 'saveSchedule': case 'setScheduleActive': case 'sendReport': staffOnly(); return args;
     case 'setRole': if (!can(s, me.id, 'manage-roles', args.accountId)) deny('You cannot change roles on this account.'); need(s.members.find((m) => m.id === args.userId), 'Person'); if (args.userId === me.id) deny('You cannot change your own role.'); return args;
     case 'setBrandSafety': if (!can(s, me.id, 'edit-rules', args.accountId)) deny('You cannot change these rules.'); return args;
+    case 'setRateCard': case 'setAccountRates': case 'setRevShare': {
+      staffOnly();
+      if (me.role !== 'Account admin' && !me.teams.includes('t_finance')) deny('Only Finance and account admins can change pricing.');
+      if (name !== 'setRateCard') { const acc = need(accountOf(s, args.accountId), 'Account'); if (acc.kind !== (name === 'setRevShare' ? 'studio' : 'advertiser')) deny(name === 'setRevShare' ? 'Revenue share is set on studios.' : 'Rates are set on advertisers.', 400); }
+      return args;
+    }
     case 'markRead': case 'setNotifPref': return args;
   }
   return deny(`Unknown action ${name}`, 400);

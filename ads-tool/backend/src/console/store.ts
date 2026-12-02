@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { DB } from '../db.js';
 import { get, run } from '../db.js';
 import { hashPassword, sha256, verifyPassword } from '../lib/accounts.js';
-import { initialState, type State } from './core.js';
+import { initialState, normalize, type State } from './core.js';
 import type { Member } from './core.js';
 
 // The console's data lives here: one versioned document per organization (Kato.8 Ads and its workspaces, accounts,
@@ -38,7 +38,7 @@ export class ConsoleStore {
   read(): { version: number; state: State } {
     if (this.cache) return this.cache;
     const r = get(this.db, 'SELECT version, data FROM console_state WHERE org = ?', ORG)!;
-    this.cache = { version: r.version, state: JSON.parse(r.data) };
+    this.cache = { version: r.version, state: normalize(JSON.parse(r.data)) };
     return this.cache;
   }
   /** Apply fn to the latest state and save it as the next version. fn must be synchronous. */

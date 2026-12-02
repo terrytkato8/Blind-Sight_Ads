@@ -5,11 +5,11 @@ import { ago, money } from '../lib/format';
 import { navigate } from '../lib/router';
 import { accountOf, approveSow, audit, can, dealTotal, declineEnvelope, notify, sendEmail, sendSow, setStage, signEnvelope, visibleAccounts } from '../ops';
 import { memberName, useStore } from '../store';
+import { effectiveRate, itemFor, rateCardOf, type RateItem } from '../core/rates';
 import { ThreadView } from '../components/Thread';
 import { Avatar, Badge, Dialog, Empty } from '../components/ui';
 
 const STAGES: DealStage[] = ['RFP', 'Proposal', 'SOW review', 'Approved', 'Signed', 'Live'];
-const PLACEMENTS = ['Lobby TVs (Motel, Diner)', 'In-game radio', 'Street billboard (Back alley)', 'Bar shelf product placement (21+)', 'Wall posters', 'Vending machines (Harbor Lights)', '3D prop placement'];
 
 export function DealsPage() {
   const { s, me, act } = useStore();
@@ -86,6 +86,10 @@ export function DealDetail({ id }: { id: string }) {
   const acc = accountOf(s, d.accountId)!, studio = accountOf(s, d.studioId)!;
   const staff = !me.accountId;
   const editable = staff && (d.stage === 'RFP' || d.stage === 'Proposal');
+  // Proposals are priced from the rate card: this advertiser's negotiated price, or the card less their discount or volume tier.
+  const card = rateCardOf(s);
+  const priced = (i: RateItem) => effectiveRate(s, acc.id, i, d.rfp.budget);
+  const lineFrom = (i: RateItem, units?: number): DealLine => ({ id: newId('l'), placement: i.placement, format: i.format, pricing: i.pricing, units: units ?? (i.pricing === 'CPM' ? 500000 : 1), rate: priced(i).rate });
   const L = lines ?? d.lines, T = terms ?? d.terms;
   const total = dealTotal({ ...d, lines: L });
   const canApprove = can(s, me.id, 'approve', acc.id) && !!me.accountId;
@@ -122,17 +126,19 @@ export function DealDetail({ id }: { id: string }) {
 
           <section className="card">
             <div className="card-head"><h2 className="h2">{d.stage === 'RFP' || d.stage === 'Proposal' ? 'Proposal' : 'Statement of work'}</h2>
-              {editable && <button className="btn sm" onClick={() => setLines([...L, { id: newId('l'), placement: PLACEMENTS[0], format: 'Video 15s', pricing: 'CPM', units: 500000, rate: 18 }])}>+ Line</button>}</div>
+              {editable && <span className="row" style={{ gap: 6 }}>
+                {L.some((l) => { const i = itemFor(s, l.placement); return i && priced(i).rate !== l.rate; }) && <button className="btn sm" onClick={() => setLines(L.map((l) => { const i = itemFor(s, l.placement); return i ? { ...l, rate: priced(i).rate, pricing: i.pricing } : l; }))}>Price from rate card</button>}
+                <button className="btn sm" disabled={!card.items.length} onClick={() => setLines([...L, lineFrom(card.items[0])])}>+ Line</button></span>}</div>
             {L.length === 0 ? <p className="muted" style={{ margin: 0 }}>No line items yet.{editable ? ' Add placements to build the proposal.' : ''}</p> : (
               <div className="table-wrap"><table className="data" style={{ minWidth: 640 }}>
                 <thead><tr><th className="l">Placement</th><th className="l">Format</th><th className="l">Pricing</th><th>Units</th><th>Rate</th><th>Amount</th>{editable && <th />}</tr></thead>
                 <tbody>{L.map((l, i) => { const up = (p: Partial<DealLine>) => setLines(L.map((x, j) => (j === i ? { ...x, ...p } : x))); return (
                   <tr key={l.id}>
-                    <td className="l">{editable ? <select className="input" style={{ height: 32 }} value={l.placement} onChange={(e) => up({ placement: e.target.value })}>{[...new Set([l.placement, ...PLACEMENTS])].map((p) => <option key={p}>{p}</option>)}</select> : l.placement}</td>
+                    <td className="l">{editable ? <select className="input" style={{ height: 32 }} value={l.placement} onChange={(e) => { const i = itemFor(s, e.target.value); up(i ? { ...lineFrom(i, l.pricing === i.pricing ? l.units : undefined), id: l.id } : { placement: e.target.value }); }}>{[...new Set([l.placement, ...card.items.map((i) => i.placement)])].map((p) => <option key={p}>{p}</option>)}</select> : l.placement}</td>
                     <td className="l">{editable ? <input className="input" style={{ height: 32, width: 120 }} value={l.format} onChange={(e) => up({ format: e.target.value })} /> : l.format}</td>
                     <td className="l">{editable ? <select className="input" style={{ height: 32 }} value={l.pricing} onChange={(e) => up({ pricing: e.target.value as DealLine['pricing'] })}><option>CPM</option><option>Flat</option></select> : l.pricing}</td>
                     <td className="num">{editable ? <input className="input num" style={{ height: 32, width: 110, textAlign: 'right' }} value={l.units} onChange={(e) => up({ units: Number(e.target.value.replace(/[^0-9]/g, '')) || 0 })} /> : l.pricing === 'Flat' ? '—' : l.units.toLocaleString('en-US')}</td>
-                    <td className="num">{editable ? <input className="input num" style={{ height: 32, width: 80, textAlign: 'right' }} value={l.rate} onChange={(e) => up({ rate: Number(e.target.value.replace(/[^0-9.]/g, '')) || 0 })} /> : `$${l.rate}${l.pricing === 'CPM' ? ' CPM' : ''}`}</td>
+                    <td className="num">{editable ? <><input className="input num" style={{ height: 32, width: 80, textAlign: 'right' }} value={l.rate} onChange={(e) => up({ rate: Number(e.target.value.replace(/[^0-9.]/g, '')) || 0 })} />{(() => { const i = itemFor(s, l.placement); if (!i) return null; const e = priced(i); return <span className="cell-sub" style={{ display: 'block', color: l.rate !== e.rate ? 'var(--amber-ink)' : undefined }} title={e.label}>{l.rate !== e.rate ? `rate card $${e.rate}` : e.source === 'card' ? 'card rate' : e.source === 'negotiated' ? 'negotiated' : `${Math.round(e.discount * 100)}% off $${i.rate}`}</span>; })()}</> : `$${l.rate}${l.pricing === 'CPM' ? ' CPM' : ''}`}</td>
                     <td className="num">{money(l.pricing === 'CPM' ? (l.units / 1000) * l.rate : l.rate * l.units)}</td>
                     {editable && <td><button className="btn sm ghost" aria-label="Remove line" onClick={() => setLines(L.filter((_, j) => j !== i))}>✕</button></td>}
                   </tr>

@@ -8,6 +8,7 @@ import {
   sendToClient, setStage, setTicket, settleAch, signEnvelope, topUp,
 } from '../ops.js';
 import { money } from '../lib/format.js';
+import { rateCardOf, type AccountRates, type RateItem, type VolumeTier } from './rates.js';
 
 // Every change that touches deals, money, messages, tickets, approvals, contracts, roles or notifications is a named
 // action with plain JSON arguments. The browser runs it straight away (optimistic); with a backend, the server runs the
@@ -188,6 +189,38 @@ export const ACTIONS = {
     const acc = accountOf(s, a.accountId)!;
     const changed = Object.keys(a.rules).filter((k) => JSON.stringify((a.rules as any)[k]) !== JSON.stringify((acc.brandSafety as any)[k]));
     return audit({ ...s, accounts: s.accounts.map((z) => (z.id === acc.id ? { ...z, brandSafety: a.rules } : z)) }, 'Changed brand safety rules', `${acc.name}: ${changed.join(', ') || 'no changes'}`, acc.id);
+  },
+
+  // ── rate card and revenue share ──
+  setRateCard(s: State, a: { items: RateItem[]; tiers: VolumeTier[] }) {
+    const items = a.items.filter((i) => i.placement?.trim()).map((i) => ({ ...i, placement: i.placement.trim(), rate: Math.max(0, Math.round(Number(i.rate) * 100) / 100), pricing: i.pricing === 'Flat' ? 'Flat' as const : 'CPM' as const }));
+    const tiers = a.tiers.filter((t) => t.minSpend > 0 && t.discount > 0 && t.discount < 1).map((t) => ({ minSpend: Math.round(t.minSpend), discount: Math.round(t.discount * 1000) / 1000 })).sort((x, y) => x.minSpend - y.minSpend);
+    const before = rateCardOf(s), changes: string[] = [];
+    for (const i of items) { const b = before.items.find((x) => x.id === i.id); if (!b) changes.push(`added ${i.placement} $${i.rate}`); else if (b.rate !== i.rate || b.placement !== i.placement || b.pricing !== i.pricing) changes.push(`${i.placement} $${b.rate} → $${i.rate}`); }
+    for (const b of before.items) if (!items.some((i) => i.id === b.id)) changes.push(`removed ${b.placement}`);
+    if (JSON.stringify(before.tiers) !== JSON.stringify(tiers)) changes.push(`volume tiers ${tiers.map((t) => `$${t.minSpend.toLocaleString('en-US')}+ ${Math.round(t.discount * 100)}%`).join(', ') || 'none'}`);
+    if (!changes.length) return s;
+    return audit({ ...s, rateCard: { items, tiers, updatedAt: Date.now(), updatedBy: s.userId } }, 'Changed rate card', changes.join('; '));
+  },
+  setAccountRates(s: State, a: { accountId: string; rates: AccountRates }) {
+    const acc = accountOf(s, a.accountId)!;
+    const r: AccountRates = { discount: Math.min(0.9, Math.max(0, Number(a.rates.discount) || 0)), overrides: Object.fromEntries(Object.entries(a.rates.overrides ?? {}).filter(([, v]) => Number(v) > 0).map(([k, v]) => [k, Math.round(Number(v) * 100) / 100])),
+      minSpend: Number(a.rates.minSpend) > 0 ? Math.round(Number(a.rates.minSpend)) : undefined, notes: String(a.rates.notes ?? '').slice(0, 500) };
+    const card = rateCardOf(s);
+    const desc = [r.discount ? `${Math.round(r.discount * 100)}% off the card` : '', ...Object.entries(r.overrides).map(([k, v]) => `${card.items.find((i) => i.id === k)?.placement ?? k} $${v}`), r.minSpend ? `minimum ${money(r.minSpend)}` : ''].filter(Boolean).join(', ') || 'card rates';
+    let y: State = { ...s, accounts: s.accounts.map((x) => (x.id === acc.id ? { ...x, rates: r } : x)) };
+    y = notify(y, s.members.filter((m) => m.accountId === acc.id && (acc.roles[m.id] === 'Owner' || acc.roles[m.id] === 'Finance')).map((m) => m.id), 'billing', `Your rates with Kato.8 Ads were updated: ${desc}`, `/accounts/${acc.id}?tab=rates`);
+    return audit(y, 'Changed advertiser rates', `${acc.name}: ${desc}`, acc.id);
+  },
+  setRevShare(s: State, a: { accountId: string; share: number; applyToScheduled: boolean }) {
+    const acc = accountOf(s, a.accountId)!;
+    const share = Math.min(0.95, Math.max(0.05, Math.round(Number(a.share) * 1000) / 1000));
+    const before = acc.revShare ?? 0.7;
+    let y: State = { ...s, accounts: s.accounts.map((x) => (x.id === acc.id ? { ...x, revShare: share } : x)) };
+    const moved = a.applyToScheduled ? s.payouts.filter((p) => p.studioId === acc.id && p.status === 'Scheduled') : [];
+    if (moved.length) y = { ...y, payouts: y.payouts.map((p) => (moved.some((m) => m.id === p.id) ? { ...p, share, net: Math.round(p.gross * share) } : p)) };
+    y = notify(y, Object.entries(acc.roles).filter(([, r]) => r === 'Owner' || r === 'Finance').map(([id]) => id), 'billing', `${acc.name}'s revenue share is now ${Math.round(share * 100)}%${moved.length ? ` (also applied to ${moved.length} scheduled payout${moved.length === 1 ? '' : 's'})` : ' for new deals'}`, '/billing?tab=payouts');
+    return audit(y, 'Changed revenue share', `${acc.name}: ${Math.round(before * 100)}% → ${Math.round(share * 100)}%${moved.length ? `, applied to ${moved.length} scheduled payout(s)` : ''}`, acc.id);
   },
 
   // ── the person's own notifications ──

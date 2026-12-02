@@ -4,6 +4,7 @@ import type {
   Account, Activity, Ad, AdSet, Asset, AuditEntry, CalEvent, Campaign, Comment, Creative, Deal, Email, InkNote, Invoice, Member, Message, NotifKind, Notification, Payment, PaymentMethod, Payout, Pin, Prepaid,
   ProofItem, ReportSchedule, ReviewState, Share, ShareRole, ShareTarget, Thread, Ticket, View, Widget, Workspace,
 } from '../data/types.js';
+import { DEFAULT_ACCOUNT_RATES, DEFAULT_RATE_CARD, type RateCard } from './rates.js';
 
 // The console's state and the pure functions over it. No React or browser APIs here: the backend imports this file to
 // run the same rules on the server.
@@ -19,8 +20,9 @@ export interface State {
   accounts: Account[]; deals: Deal[]; invoices: Invoice[]; prepaids: Prepaid[]; methods: PaymentMethod[]; payments: Payment[]; payouts: Payout[];
   threads: Thread[]; messages: Message[]; readThreads: Record<string, number>; tickets: Ticket[]; pins: Pin[]; events: CalEvent[]; schedules: ReportSchedule[];
   proof: ProofItem[]; notifications: Notification[]; emails: Email[]; audit: AuditEntry[]; notifPrefs: Record<string, Partial<Record<NotifKind, { app: boolean; email: boolean }>>>;
+  rateCard: RateCard;
 }
-export const VERSION = 5;
+export const VERSION = 6;
 
 export function initialState(): State {
   return {
@@ -29,10 +31,16 @@ export function initialState(): State {
     assets: seed.ASSETS, campaigns: seed.CAMPAIGNS, adsets: seed.ADSETS, ads: seed.ADS, creatives: seed.CREATIVES,
     notes: seed.NOTES, dismissed: [], views: seed.VIEWS, currentView: {},
     shares: seed.SHARES, seenShares: [], comments: seed.COMMENTS, activity: seed.ACTIVITY,
-    accounts: seed2.ACCOUNTS, deals: seed2.DEALS, invoices: seed2.INVOICES, prepaids: seed2.PREPAIDS, methods: seed2.METHODS, payments: seed2.PAYMENTS, payouts: seed2.PAYOUTS,
+    accounts: seed2.ACCOUNTS.map((a) => (a.kind === 'advertiser' ? { ...a, rates: DEFAULT_ACCOUNT_RATES[a.id] ?? { discount: 0, overrides: {} } } : a)), deals: seed2.DEALS, invoices: seed2.INVOICES, prepaids: seed2.PREPAIDS, methods: seed2.METHODS, payments: seed2.PAYMENTS, payouts: seed2.PAYOUTS,
     threads: seed2.THREADS, messages: seed2.MESSAGES, readThreads: {}, tickets: seed2.TICKETS, pins: seed2.PINS, events: seed2.EVENTS, schedules: seed2.SCHEDULES,
     proof: seed2.PROOF, notifications: seed2.NOTIFS, emails: seed2.EMAILS, audit: seed2.AUDIT, notifPrefs: {},
+    rateCard: DEFAULT_RATE_CARD,
   };
+}
+/** Fills in fields added since a state was saved (the server's stored state, older demo data). */
+export function normalize(s: State): State {
+  if (s.rateCard && s.accounts.every((a) => a.kind !== 'advertiser' || a.rates)) return s;
+  return { ...s, rateCard: s.rateCard ?? DEFAULT_RATE_CARD, accounts: s.accounts.map((a) => (a.kind === 'advertiser' && !a.rates ? { ...a, rates: DEFAULT_ACCOUNT_RATES[a.id] ?? { discount: 0, overrides: {} } } : a)) };
 }
 
 // ── selectors ──

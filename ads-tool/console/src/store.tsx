@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import * as seed from './data/seed';
 import type { Member, Workspace } from './data/types';
 import { RANGES } from './data/metrics';
-import { VERSION, initialState, ipOf, type State } from './core/state';
+import { VERSION, initialState, ipOf, normalize, type State } from './core/state';
 import { runAction, type ActionArgs, type ActionName } from './core/actions';
 import { Api, ApiError, detectApi, diffState, savedToken, saveToken, type ApiConfig, type StateResp } from './lib/api';
 import { Login } from './pages/Login';
@@ -59,7 +59,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
 // ── demo: this browser only ──
 function load(): State {
-  try { const raw = localStorage.getItem(KEY); if (raw) { const s = JSON.parse(raw); if (s.v === VERSION) return s; } } catch { /* start from the sample data */ }
+  try { const raw = localStorage.getItem(KEY); if (raw) { const s = JSON.parse(raw); if (s.v === VERSION) return normalize(s); } } catch { /* start from the sample data */ }
   return initialState();
 }
 function LocalStore({ children }: { children: ReactNode }) {
