@@ -26,5 +26,7 @@ if (!demoApp) app.log.warn(`demo disabled: ${demoPath} not found (npm run seed w
 const every = (ms: number, fn: () => unknown) => setInterval(() => { try { fn(); } catch (e) { app.log.error(e); } }, ms).unref();
 every(5 * 60_000, () => { closeStaleExposures(db); flagSuspectSessions(db); });
 every(60 * 60_000, () => finalizeThroughYesterday(db));
+// Console jobs: scheduled report emails, overdue invoices, SLA warnings.
+every(60_000, () => app.consoleService?.runJobs());
 
 await app.listen({ port: settings.port, host: process.env.HOST ?? '127.0.0.1' });

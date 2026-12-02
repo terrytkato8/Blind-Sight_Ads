@@ -3,22 +3,14 @@ import { newId } from '../data/seed';
 import type { AgeGate, CheckTone, Creative, FileMeta, Pin } from '../data/types';
 import { ago } from '../lib/format';
 import { audit, notify } from '../ops';
+import { AGE_GATES, AGE_MIN, SPECS, galleryStatus, liveIds, specChecks, versionsOf, type GalleryStatus, type Spec } from '../core/specs';
+export { AGE_GATES, SPECS, galleryStatus, liveIds, specChecks, versionsOf, type GalleryStatus, type Spec };
 import { memberName, useStore, type State } from '../store';
 import { Avatar, Dialog, Octo } from './ui';
 
 // Media picked this session (object URLs can't be saved). Saved state keeps a small thumbnail instead.
 export const sessionMedia = new Map<string, string>();
 export const mediaOf = (c: Creative) => sessionMedia.get(c.id) ?? c.media;
-export const versionsOf = (c: Creative) => c.versions?.length ? c.versions : [{ v: 1, at: c.updatedAt ?? Date.now() - 30 * 864e5, byId: c.byId, note: 'First upload' }];
-export const liveIds = (s: State) => new Set(s.ads.filter((a) => a.on && s.adsets.find((x) => x.id === a.adSetId)?.on && s.campaigns.find((c) => c.id === s.adsets.find((x) => x.id === a.adSetId)?.campaignId)?.on).map((a) => a.creativeId));
-export type GalleryStatus = 'Draft' | 'In review' | 'Approved' | 'Live' | 'Changes requested';
-export function galleryStatus(s: State, c: Creative, live = liveIds(s)): GalleryStatus {
-  if (c.review === 'Approved') return live.has(c.id) ? 'Live' : 'Approved';
-  if (c.review === 'In review' || c.review === 'Advertiser review') return 'In review';
-  if (c.review === 'Draft') return 'Draft';
-  return 'Changes requested';
-}
-
 /** The creative itself: its video, image, or the art block with the octopus and headline. */
 export function CreativeArt({ c, fit = 'cover', play = true, style }: { c: Creative; fit?: 'cover' | 'contain'; play?: boolean; style?: React.CSSProperties }) {
   const media = mediaOf(c);
@@ -37,7 +29,7 @@ export function CreativeArt({ c, fit = 'cover', play = true, style }: { c: Creat
 // ── comments pinned to the creative ──
 
 export function PinBoard({ c, v, canPin, children }: { c: Creative; v: number; canPin: boolean; children: ReactNode }) {
-  const { s, set, me, toast } = useStore();
+  const { s, set, me, toast, act } = useStore();
   const pins = s.pins.filter((p) => p.creativeId === c.id && p.v === v);
   const [draft, setDraft] = useState<{ x: number; y: number } | null>(null);
   const [text, setText] = useState('');
@@ -45,7 +37,7 @@ export function PinBoard({ c, v, canPin, children }: { c: Creative; v: number; c
   const add = () => {
     if (!draft || !text.trim()) return;
     const pin: Pin = { id: newId('pin'), creativeId: c.id, v, x: draft.x, y: draft.y, text: text.trim(), byId: me.id, at: Date.now(), resolved: false };
-    set((x) => audit(notify({ ...x, pins: [...x.pins, pin] }, [c.byId], 'approval', `${me.name} pinned a comment on ${c.name} (v${v})`, `/gallery?c=${c.id}`, { subject: `New comment on ${c.name}`, body: `“${pin.text}”` }), 'Pinned comment', `${c.name} v${v}: ${pin.text}`, c.accountId));
+    act('addPin', { id: pin.id, creativeId: c.id, v, x: draft.x, y: draft.y, text: text.trim() });
     setDraft(null); setText(''); toast('Comment pinned to the creative.');
   };
   const n = (p: Pin) => pins.indexOf(p) + 1;
@@ -77,7 +69,7 @@ export function PinBoard({ c, v, canPin, children }: { c: Creative; v: number; c
             <li key={p.id} onMouseEnter={() => setHot(p.id)} onMouseLeave={() => setHot(null)} className="row" style={{ alignItems: 'flex-start', gap: 8, padding: 8, borderRadius: 4, background: hot === p.id ? 'var(--blush)' : 'var(--ground)', opacity: p.resolved ? 0.6 : 1 }}>
               <span className="pin static" data-resolved={p.resolved || undefined}>{n(p)}</span>
               <span className="grow small"><b>{memberName(s, p.byId)}</b> <span className="muted">· {ago(p.at)}</span><br /><span style={{ textDecoration: p.resolved ? 'line-through' : undefined }}>{p.text}</span></span>
-              <button className="btn sm" onClick={() => set((x) => audit({ ...x, pins: x.pins.map((y) => (y.id === p.id ? { ...y, resolved: !y.resolved } : y)) }, p.resolved ? 'Reopened comment' : 'Resolved comment', `${c.name}: ${p.text}`, c.accountId))}>{p.resolved ? 'Reopen' : 'Resolve'}</button>
+              <button className="btn sm" onClick={() => act('togglePin', { id: p.id })}>{p.resolved ? 'Reopen' : 'Resolve'}</button>
             </li>
           ))}
         </ol>
@@ -88,7 +80,6 @@ export function PinBoard({ c, v, canPin, children }: { c: Creative; v: number; c
 
 // ── in-game preview ──
 
-const AGE_MIN: Record<AgeGate, number> = { 'All ages': 0, 'Teen 13+': 13, 'Mature 17+': 17, 'Alcohol 21+': 21, Gambling: 99 };
 type Scene = 'tv' | 'billboard' | 'shelf' | 'radio';
 const SCENES: { id: Scene; label: string; level: string }[] = [
   { id: 'tv', label: 'Lobby TV', level: 'Motel lobby' }, { id: 'billboard', label: 'Billboard', level: 'Back alley' },
@@ -153,20 +144,6 @@ export function InGamePreview({ c }: { c: Creative }) {
 
 // ── upload portal with spec checks ──
 
-export interface Spec { id: string; label: string; kinds: ('image' | 'video' | 'audio' | 'model')[]; types: string[]; maxMB: number; ratio?: number; minW?: number; minH?: number; minS?: number; maxS?: number; format: string; channel: 'ingame' | 'meta' | 'tiktok' | 'youtube' | 'google' }
-export const SPECS: Spec[] = [
-  { id: 'tv', label: 'In-game lobby TV (video)', kinds: ['video'], types: ['video/mp4', 'video/webm'], maxMB: 50, ratio: 16 / 9, minW: 1280, minH: 720, minS: 5, maxS: 30, format: 'Video 16:9', channel: 'ingame' },
-  { id: 'radio', label: 'In-game radio (audio)', kinds: ['audio'], types: ['audio/mpeg', 'audio/ogg', 'audio/wav', 'audio/x-wav', 'audio/mp3'], maxMB: 10, minS: 10, maxS: 30, format: 'Audio', channel: 'ingame' },
-  { id: 'billboard', label: 'In-game billboard (image 2:1)', kinds: ['image'], types: ['image/png', 'image/jpeg'], maxMB: 10, ratio: 2, minW: 2048, minH: 1024, format: 'Image 2:1', channel: 'ingame' },
-  { id: 'poster', label: 'In-game wall poster (image 2:3)', kinds: ['image'], types: ['image/png', 'image/jpeg'], maxMB: 8, ratio: 2 / 3, minW: 1024, minH: 1536, format: 'Image 2:3', channel: 'ingame' },
-  { id: 'label', label: 'In-game bottle label (2048 × 640)', kinds: ['image'], types: ['image/png', 'image/jpeg'], maxMB: 4, ratio: 3.2, minW: 2048, minH: 640, format: 'Image 2048×640', channel: 'ingame' },
-  { id: 'prop', label: 'In-game 3D prop (.glb)', kinds: ['model'], types: ['model/gltf-binary', ''], maxMB: 15, format: '3D prop', channel: 'ingame' },
-  { id: 'feed', label: 'Meta / TikTok feed (image 1:1)', kinds: ['image'], types: ['image/png', 'image/jpeg'], maxMB: 30, ratio: 1, minW: 1080, minH: 1080, format: 'Image 1:1', channel: 'meta' },
-  { id: 'story', label: 'Story / Reels (video 9:16)', kinds: ['video'], types: ['video/mp4', 'video/quicktime'], maxMB: 250, ratio: 9 / 16, minW: 720, minH: 1280, minS: 3, maxS: 60, format: 'Video 9:16', channel: 'tiktok' },
-  { id: 'yt', label: 'YouTube in-stream (video 16:9)', kinds: ['video'], types: ['video/mp4', 'video/quicktime', 'video/webm'], maxMB: 1024, ratio: 16 / 9, minW: 1280, minH: 720, minS: 6, maxS: 60, format: 'Video 16:9', channel: 'youtube' },
-];
-export const AGE_GATES: AgeGate[] = ['All ages', 'Teen 13+', 'Mature 17+', 'Alcohol 21+', 'Gambling'];
-
 const kindOf = (f: File): Spec['kinds'][number] => f.type.startsWith('image/') ? 'image' : f.type.startsWith('video/') ? 'video' : f.type.startsWith('audio/') ? 'audio' : 'model';
 /** Reads what the browser can tell about a file: size, type, pixel size, length; and a small thumbnail to keep. */
 export async function inspect(f: File): Promise<{ meta: FileMeta; thumb?: string; url: string }> {
@@ -197,37 +174,6 @@ export async function inspect(f: File): Promise<{ meta: FileMeta; thumb?: string
   return { meta, url };
 }
 
-export function specChecks(s: State, meta: FileMeta | null, spec: Spec, gate: AgeGate, accountId: string | undefined, text: string): [CheckTone, string, string][] {
-  const out: [CheckTone, string, string][] = [];
-  const acc = s.accounts.find((a) => a.id === accountId);
-  if (meta) {
-    const isGlb = meta.name.toLowerCase().endsWith('.glb');
-    const okType = spec.kinds.includes('model') ? isGlb : spec.types.includes(meta.type);
-    out.push([okType ? 'pass' : 'fail', 'Format', okType ? `${meta.type || 'glb'} is accepted for ${spec.label}.` : `${meta.type || meta.name.split('.').pop()} is not accepted here. Use ${spec.kinds.includes('model') ? '.glb' : spec.types.filter(Boolean).map((t) => t.split('/')[1].toUpperCase()).join(', ')}.`]);
-    const mb = meta.size / 1048576;
-    out.push([mb <= spec.maxMB ? 'pass' : 'fail', 'File size', `${mb.toFixed(mb < 10 ? 1 : 0)} MB of ${spec.maxMB} MB allowed.`]);
-    if (spec.ratio && meta.w && meta.h) {
-      const r = meta.w / meta.h, off = Math.abs(r - spec.ratio) / spec.ratio;
-      out.push([off <= 0.01 ? 'pass' : off <= 0.05 ? 'warn' : 'fail', 'Aspect ratio', `${meta.w} × ${meta.h} (${r.toFixed(2)}:1); needs ${spec.ratio.toFixed(2)}:1${off > 0.01 ? `, off by ${Math.round(off * 100)}%` : ''}.${off > 0.01 && off <= 0.05 ? ' It will be letterboxed.' : ''}`]);
-      if (spec.minW && spec.minH) out.push([meta.w >= spec.minW && meta.h >= spec.minH ? 'pass' : 'warn', 'Resolution', meta.w >= spec.minW && meta.h >= spec.minH ? `At least ${spec.minW} × ${spec.minH}.` : `Below ${spec.minW} × ${spec.minH}; it will look soft in game.`]);
-    } else if (spec.ratio) out.push(['warn', 'Dimensions', 'Could not read the pixel size of this file.']);
-    if (spec.maxS) {
-      const d = meta.duration;
-      out.push(d == null ? ['warn', 'Length', 'Could not read the length.'] : [d <= spec.maxS && d >= (spec.minS ?? 0) ? 'pass' : 'fail', 'Length', `${d} s; allowed ${spec.minS ?? 0}–${spec.maxS} s.`]);
-    }
-  } else out.push(['warn', 'File', 'No file yet.']);
-  // Age gate against the account's rules and the games it would run in.
-  const need = AGE_MIN[gate];
-  if (gate === 'Gambling') out.push(['fail', 'Age gate', 'Gambling ads are not allowed in any Kato.8 game.']);
-  else if (acc && acc.brandSafety.blockedCategories.some((b) => gate.toLowerCase().startsWith(b.toLowerCase()))) out.push(['fail', 'Age gate', `${acc.name} blocks ${gate.split(' ')[0].toLowerCase()} content.`]);
-  else if (gate === 'Alcohol 21+') out.push(['pass', 'Age gate', 'Alcohol 21+: served only to verified 21+ players (18+ outside the US), never in T-rated games or kids’ levels; the responsibility line is required.']);
-  else out.push(['pass', 'Age gate', need ? `${gate}: shown only to players ${need}+.` : 'All ages: fine in every game.']);
-  if (acc && acc.brandSafety.minAge > need && acc.kind === 'advertiser') out.push(['warn', 'Account rules', `${acc.name} targets ${acc.brandSafety.minAge}+ only; this creative will inherit that gate.`]);
-  const bad = acc?.brandSafety.blockedKeywords.filter((k) => text.toLowerCase().includes(k.toLowerCase())) ?? [];
-  if (acc) out.push([bad.length ? 'fail' : 'pass', 'Brand safety', bad.length ? `Uses blocked words: ${bad.join(', ')}.` : `No blocked words for ${acc.name}.`]);
-  return out;
-}
-
 const TONE: Record<CheckTone, [string, string]> = { pass: ['#1A7F4B', '✓'], warn: ['#B45309', '!'], fail: ['#C2410C', '×'] };
 export function CheckList({ checks }: { checks: [CheckTone, string, string][] }) {
   return (
@@ -244,7 +190,7 @@ export function CheckList({ checks }: { checks: [CheckTone, string, string][] })
 
 /** Upload a new creative, or a new version of one, with spec checks before anything is submitted. */
 export function UploadPortal({ onClose, creative, presetAccount }: { onClose: () => void; creative?: Creative; presetAccount?: string }) {
-  const { s, set, me, ws, toast } = useStore();
+  const { s, me, ws, toast, act, api } = useStore();
   const accounts = s.accounts.filter((a) => a.kind === 'advertiser' && a.workspaceId === ws.id && (!me.accountId || a.id === me.accountId));
   const [accountId, setAccountId] = useState(creative?.accountId ?? presetAccount ?? me.accountId ?? '');
   const assets = s.assets.filter((a) => a.workspaceId === ws.id && (accountId ? a.accountId === accountId : !a.accountId));
@@ -260,35 +206,26 @@ export function UploadPortal({ onClose, creative, presetAccount }: { onClose: ()
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  const take = async (f?: File | null) => { if (!f) return; setBusy(true); const r = await inspect(f); setFile(r); if (!name) setName(f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ')); setBusy(false); };
+  const [rawFile, setRawFile] = useState<File | null>(null);
+  const take = async (f?: File | null) => { if (!f) return; setBusy(true); const r = await inspect(f); setFile(r); setRawFile(f); if (!name) setName(f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ')); setBusy(false); };
   const checks = specChecks(s, file?.meta ?? null, spec, gate, accountId || undefined, `${name} ${headline} ${file?.meta.name ?? ''}`);
   const fails = checks.filter((c) => c[0] === 'fail').length;
-  const save = (submit: boolean) => {
+  const save = async (submit: boolean) => {
     const id = creative?.id ?? newId('cr');
-    const asset = s.assets.find((a) => a.id === assetId);
-    const nextV = creative ? versionsOf(creative).length + 1 : 1;
-    const version = { v: nextV, at: Date.now(), byId: me.id, note: note || (creative ? 'New version' : 'First upload'), file: file?.meta, thumb: file?.thumb };
-    if (file) sessionMedia.set(id, file.url);
-    const review = submit ? 'In review' as const : 'Draft' as const;
-    set((x) => {
-      let y: State;
-      if (creative) {
-        y = { ...x, creatives: x.creatives.map((c) => (c.id !== id ? c : { ...c, versions: [...versionsOf(c), version], thumb: file?.thumb ?? c.thumb, media: undefined, review, checks, ageGate: gate, headline: headline || c.headline, updatedAt: Date.now(), submitted: 'now' })) };
-      } else {
-        const c: Creative = { id, workspaceId: ws.id, accountId: accountId || undefined, assetId, name: name.trim() || 'Untitled creative', format: spec.format, placement: spec.ratio && spec.ratio < 1 ? 'Story' : 'Feed',
-          art: asset?.color ?? '#E57890', artInk: '#FFFFFF', headline: headline.trim() || name.trim(), body: '', cta: 'Learn more', channels: [spec.channel], byId: me.id, submitted: 'now', review, checks, ageGate: gate, versions: [version], thumb: file?.thumb, updatedAt: Date.now() };
-        y = { ...x, creatives: [c, ...x.creatives] };
-      }
-      const label = `${creative?.name ?? name} v${nextV}`;
-      if (submit) y = notify(y, x.members.filter((m) => !m.accountId && m.teams.includes('t_creative')).map((m) => m.id), 'approval', `${me.name} submitted ${label} for review`, `/creatives?c=${id}`);
-      return audit(y, creative ? 'Uploaded version' : 'Uploaded creative', `${label}${file ? ` (${file.meta.name}, ${(file.meta.size / 1048576).toFixed(1)} MB)` : ''}${submit ? ', submitted for review' : ', saved as draft'}`, accountId || undefined);
-    });
+    let media: string | undefined, meta = file?.meta;
+    if (rawFile && api) {
+      // The server stores the file and reads its real type, size and length; those are what the spec checks use.
+      setBusy(true);
+      try { const r = await api.upload(rawFile); media = r.url; meta = { ...r.meta, name: rawFile.name }; } catch (e: any) { toast(e.message ?? 'Upload failed.'); setBusy(false); return; }
+      setBusy(false);
+    } else if (file) sessionMedia.set(id, file.url);
+    act('saveUpload', { id, creativeId: creative?.id, accountId: accountId || undefined, assetId, specId, gate, name, headline, note, file: meta, thumb: file?.thumb, media, submit });
     toast(submit ? 'Uploaded and submitted for review.' : 'Saved as a draft.');
     onClose();
   };
   return (
     <Dialog wide title={creative ? `New version of “${creative.name}”` : 'Upload a creative'} onClose={onClose} footer={<>
-      <span className="small muted grow">{fails ? `${fails} check${fails === 1 ? '' : 's'} failing: fix before submitting, or save as a draft.` : 'Checks run in your browser; nothing is uploaded in the demo.'}</span>
+      <span className="small muted grow">{fails ? `${fails} check${fails === 1 ? '' : 's'} failing: fix before submitting, or save as a draft.` : api ? 'The server checks the file again when it arrives.' : 'Checks run in your browser; nothing is uploaded in the demo.'}</span>
       <button className="btn" onClick={() => save(false)} disabled={!name.trim() && !creative}>Save as draft</button>
       <button className="btn primary" onClick={() => save(true)} disabled={!!fails || !file || busy}>Submit for review</button>
     </>}>
@@ -316,7 +253,7 @@ export function UploadPortal({ onClose, creative, presetAccount }: { onClose: ()
 }
 
 export function MakerLine({ c }: { c: Creative }) {
-  const { s } = useStore();
+  const { s, act } = useStore();
   const v = versionsOf(c), last = v[v.length - 1];
   return <span className="row small" style={{ gap: 6 }}><Avatar sm m={s.members.find((m) => m.id === last.byId)} /><span>v{last.v} by <b>{memberName(s, last.byId)}</b> · {ago(last.at)}</span></span>;
 }

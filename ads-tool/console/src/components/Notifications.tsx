@@ -9,7 +9,7 @@ const ICON: Record<NotifKind, string> = { mention: '@', approval: '✓', signatu
 
 /** The bell in the top bar: unread count, the latest notifications, mark as read. */
 export function Bell() {
-  const { s, set, me } = useStore();
+  const { s, set, me, act } = useStore();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const mine = s.notifications.filter((n) => n.userId === me.id);
@@ -21,7 +21,7 @@ export function Bell() {
     document.addEventListener('mousedown', on); document.addEventListener('keydown', key);
     return () => { document.removeEventListener('mousedown', on); document.removeEventListener('keydown', key); };
   }, [open]);
-  const markAll = () => set((x) => ({ ...x, notifications: x.notifications.map((n) => (n.userId === me.id ? { ...n, read: true } : n)) }));
+  const markAll = () => act('markRead', {});
   return (
     <div ref={ref} style={{ position: 'relative' }}>
       <button className="btn icon" aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`} aria-expanded={open} onClick={() => setOpen((o) => !o)} style={{ position: 'relative' }}>
@@ -33,7 +33,7 @@ export function Bell() {
           <div className="row" style={{ padding: '6px 10px' }}><b className="grow">Notifications</b>{unread > 0 && <button className="btn sm ghost" onClick={markAll}>Mark all read</button>}</div>
           {mine.length === 0 && <p className="muted small" style={{ margin: 10 }}>Nothing yet.</p>}
           {mine.slice(0, 12).map((n) => (
-            <button key={n.id} onClick={() => { set((x) => ({ ...x, notifications: x.notifications.map((y) => (y.id === n.id ? { ...y, read: true } : y)) })); setOpen(false); if (n.link) navigate(n.link); }}
+            <button key={n.id} onClick={() => { act('markRead', { id: n.id }); setOpen(false); if (n.link) navigate(n.link); }}
               style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start', background: n.read ? undefined : '#FDF6F8' }}>
               <span aria-hidden className="avatar sm" style={{ background: n.read ? 'var(--chip)' : 'var(--pink)' }}>{ICON[n.kind]}</span>
               <span className="grow" style={{ fontWeight: n.read ? 500 : 600 }}>{n.text}<span className="cell-sub" style={{ display: 'block' }}>{KIND_LABEL[n.kind]} · {ago(n.at)}</span></span>

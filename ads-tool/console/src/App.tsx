@@ -43,7 +43,7 @@ const PORTAL_STUDIO: NavItem[] = [
 
 export function App() {
   const route = useRoute();
-  const { s, set, me, ws, range, reset, toast } = useStore();
+  const { s, set, me, ws, range, reset, toast, api, signOut } = useStore();
   const [ask, setAsk] = useState(false);
   useEffect(() => {
     const on = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setAsk(true); } };
@@ -126,10 +126,10 @@ export function App() {
       </nav>
 
       <div className="main">
-        <div className="demo-bar" role="note">
+        {!api && <div className="demo-bar" role="note">
           <span><b>Demo</b> · sample data, saved in this browser only. Viewing as <b>{me.name}</b></span>
           <button onClick={() => { if (confirm('Reset the demo to its sample data? Your changes in this browser are cleared.')) { reset(); navigate('/overview'); toast('Demo reset to the sample data.'); } }}>Reset demo</button>
-        </div>
+        </div>}
         {!isBuilder && (
           <header className="topbar">
             <span className="only-m row" style={{ gap: 8 }}><Octo w={26} h={30} /><span className="brand-name" style={{ fontSize: 18 }}>Kato.8 Ads</span></span>
@@ -146,11 +146,13 @@ export function App() {
               {(close) => <>
                 <div style={{ padding: '8px 10px' }}><div style={{ fontWeight: 700 }}>{me.name}</div><div className="cell-sub">{me.role} · {me.email}</div></div>
                 <div className="menu-sep" />
+                {api ? <button role="menuitem" onClick={() => { close(); signOut(); }}>Sign out</button> : <>
                 <div className="cell-sub" style={{ padding: '4px 10px' }}>Switch person (demo): teammates, or a client contact to see their portal</div>
                 {s.members.filter((m) => m.id !== me.id).map((m) => (
                   <button key={m.id} role="menuitem" onClick={() => { set((st) => ({ ...st, userId: m.id, workspaceId: m.workspaces.includes(st.workspaceId) ? st.workspaceId : m.workspaces[0] })); close(); toast(`Now viewing as ${m.name}${m.accountId ? ' (client portal)' : ''}.`); if (m.accountId) navigate(accountOf(s, m.accountId)?.kind === 'studio' ? '/billing' : '/approvals'); }}>
                     <span className="row"><Avatar sm m={m} />{m.name}<span className="cell-sub">{m.accountId ? `${accountOf(s, m.accountId)?.name} · client` : m.role}</span></span></button>
                 ))}
+                </>}
                 <div className="menu-sep" />
                 <button role="menuitem" onClick={() => { close(); navigate('/notifications'); }}>Notification settings</button>
                 {!portal && <button role="menuitem" onClick={() => { close(); navigate('/admin'); }}>Team, workspaces and access</button>}

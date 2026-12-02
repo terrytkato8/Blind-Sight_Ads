@@ -1,6 +1,6 @@
 import type {
   Account, AuditEntry, BrandSafety, CalEvent, Deal, Email, Invoice, Message, Notification, Payment, PaymentMethod, Payout, Pin, Prepaid, ProofItem, ReportSchedule, Thread, Ticket,
-} from './types';
+} from './types.js';
 
 // Sample data for deals, billing, messaging, support, planning and admin. Times are relative to when the demo first loads.
 const H = 3600e3, D = 24 * H, now = Date.now();

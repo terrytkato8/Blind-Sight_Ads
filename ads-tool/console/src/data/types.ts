@@ -76,7 +76,7 @@ export interface Account {
 }
 export interface DealLine { id: string; placement: string; format: string; pricing: 'CPM' | 'Flat'; units: number; rate: number }
 export interface Signer { name: string; email: string; role: string; memberId?: string; status: 'waiting' | 'sent' | 'viewed' | 'signed' | 'declined'; signedAt?: number; signature?: string }
-export interface Envelope { id: string; provider: 'DocuSign'; status: 'created' | 'sent' | 'delivered' | 'completed' | 'declined' | 'voided'; subject: string; signers: Signer[]; sentAt?: number; completedAt?: number; docs: string[] }
+export interface Envelope { id: string; providerId?: string; provider: 'DocuSign'; status: 'created' | 'sent' | 'delivered' | 'completed' | 'declined' | 'voided'; subject: string; signers: Signer[]; sentAt?: number; completedAt?: number; docs: string[] }
 export type DealStage = 'RFP' | 'Proposal' | 'SOW review' | 'Approved' | 'Signed' | 'Live' | 'Lost';
 export interface Deal {
   id: string; workspaceId: string; accountId: string; studioId: string; name: string; stage: DealStage; ownerId: string; createdAt: number;
@@ -87,16 +87,16 @@ export interface Deal {
 export interface Invoice { id: string; accountId: string; dealId?: string; number: string; issued: string; due: string; amount: number; status: 'Draft' | 'Open' | 'Processing' | 'Paid' | 'Overdue' | 'Void'; lines: { desc: string; amount: number }[]; paidAt?: number; method?: string }
 export interface Prepaid { id: string; accountId: string; dealId?: string; funded: number; committed: number; spent: number; status: 'Awaiting funds' | 'Funded' | 'Low balance' | 'Closed' }
 export interface PaymentMethod { id: string; accountId: string; kind: 'card' | 'ach'; label: string; detail: string; isDefault: boolean }
-export interface Payment { id: string; accountId: string; invoiceId?: string; prepaidId?: string; amount: number; kind: 'card' | 'ach'; method: string; at: number; status: 'Succeeded' | 'Processing' | 'Failed' }
+export interface Payment { id: string; accountId: string; invoiceId?: string; prepaidId?: string; amount: number; kind: 'card' | 'ach'; method: string; at: number; status: 'Succeeded' | 'Processing' | 'Failed'; ref?: string }
 export interface Payout { id: string; studioId: string; dealId?: string; period: string; gross: number; share: number; net: number; status: 'Scheduled' | 'Processing' | 'Paid'; payDate: string; lines: { item: string; impressions: number; revenue: number }[] }
 export interface Thread { id: string; workspaceId: string; kind: 'campaign' | 'account' | 'deal' | 'ticket' | 'creative'; refId: string; title: string; accountId?: string }
 export interface Message { id: string; threadId: string; byId: string; text: string; at: number; mentions: string[] }
 export type TicketStatus = 'New' | 'Open' | 'Pending customer' | 'Resolved' | 'Closed';
 export type Priority = 'Urgent' | 'High' | 'Normal' | 'Low';
-export interface Ticket { id: string; accountId: string; subject: string; category: string; status: TicketStatus; priority: Priority; ownerId: string; requesterId: string; createdAt: number; firstResponseAt?: number; resolvedAt?: number; pausedMs: number; pausedAt?: number; threadId: string }
+export interface Ticket { id: string; accountId: string; subject: string; category: string; status: TicketStatus; priority: Priority; ownerId: string; requesterId: string; createdAt: number; firstResponseAt?: number; resolvedAt?: number; pausedMs: number; pausedAt?: number; threadId: string; slaWarned?: boolean }
 export interface CalEvent { id: string; workspaceId: string; title: string; kind: 'flight' | 'launch' | 'deadline' | 'report' | 'billing' | 'meeting'; start: string; end?: string; link?: string; accountId?: string; byId: string; note?: string }
 export interface ReportSchedule { id: string; accountId: string; name: string; recipients: string[]; frequency: 'Weekly' | 'Monthly'; day: string; nextSend: string; format: 'xlsx' | 'csv'; includeProof: boolean; campaignIds: string[]; lastSent?: number; active: boolean }
-export interface Email { id: string; at: number; to: string[]; subject: string; body: string; kind: string; attachment?: { name: string; sheets: SheetData[] } }
+export interface Email { id: string; at: number; to: string[]; subject: string; body: string; kind: string; attachment?: { name: string; sheets: SheetData[] }; status?: 'queued' | 'logged' | 'sent' | 'failed'; providerId?: string; error?: string }
 export interface Notification { id: string; userId: string; at: number; kind: NotifKind; text: string; link?: string; read: boolean }
 export type NotifKind = 'mention' | 'approval' | 'signature' | 'billing' | 'ticket' | 'report' | 'deal' | 'system';
 export interface AuditEntry { id: string; at: number; actorId: string; action: string; target: string; accountId?: string; ip: string; detail?: string }

@@ -6,44 +6,15 @@ import { ago, compact } from '../lib/format';
 import { downloadXlsx } from '../lib/export';
 import { useRoute, navigate } from '../lib/router';
 import { rows as buildRows, rowsSheet } from '../lib/report';
-import { accountOf, audit, notify, sendEmail, visibleAccounts } from '../ops';
+import { accountOf, audit, proofSheet, reportSheets, sendReport, visibleAccounts } from '../ops';
 import { useStore, type State } from '../store';
 import { CreativeArt } from '../components/creative';
 import { Dialog, Empty, Switch } from '../components/ui';
 
 const addDays = (day: string, n: number) => { const d = new Date(`${day}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
-export function proofSheet(s: State, items: ProofItem[]): SheetData {
-  return { name: 'Proof of play', formats: ['text', 'text', 'text', 'text', 'text', 'text', 'text', 'pct', 'int'], rows: [
-    ['Captured (UTC)', 'Campaign', 'Creative', 'Type', 'Level', 'Placement', 'Session · build', 'Viewable share', 'Seconds in view'],
-    ...items.map((p) => [new Date(p.at).toISOString().replace('T', ' ').slice(0, 16), s.campaigns.find((c) => c.id === p.campaignId)?.name ?? '', s.creatives.find((c) => c.id === p.creativeId)?.name ?? '', p.kind, p.level, p.placement, `${p.session} · ${p.build}`, p.viewable, p.seconds]),
-  ] };
-}
-/** The report a schedule sends: campaigns, ad sets, ads, daily delivery, and proof of play when asked for. */
-export function reportSheets(s: State, r: ReportSchedule): SheetData[] {
-  const f = { workspaceId: s.workspaceId };
-  const pick = <T extends { campaignId?: string }>(rs: T[]) => rs.filter((x) => r.campaignIds.includes(x.campaignId ?? ''));
-  const ids = s.adsets.filter((a) => r.campaignIds.includes(a.campaignId)).map((a) => a.id);
-  const days = daily(METRICS, ids, FULL);
-  const sheets: SheetData[] = [
-    { name: 'Daily', formats: ['text', 'int', 'int', 'pct', 'money'], rows: [['Date', 'Impressions', 'Interactions', 'Interaction rate', 'Spend'], ...days.map((t, i) => [dayIso(i), Math.round(t.impr), Math.round(t.clicks), ctr(t), Math.round(t.spend * 100) / 100])] },
-    rowsSheet('Campaigns', pick(buildRows(s, 'Campaigns', FULL, f))), rowsSheet('Ad sets', pick(buildRows(s, 'Ad sets', FULL, f))), rowsSheet('Ads', pick(buildRows(s, 'Ads', FULL, f))),
-  ];
-  if (r.includeProof) sheets.push(proofSheet(s, s.proof.filter((p) => r.campaignIds.includes(p.campaignId))));
-  return sheets;
-}
-export function sendReport(s: State, id: string): State {
-  const r = s.schedules.find((x) => x.id === id)!;
-  const acc = accountOf(s, r.accountId)!;
-  const sheets = reportSheets(s, r);
-  let st = sendEmail(s, r.recipients, `${r.name} — ${acc.name}`, `Your ${r.frequency.toLowerCase()} report from Kato.8 Ads is attached (${sheets.map((x) => x.name).join(', ')}).${r.includeProof ? ' Proof-of-play screenshots and clips are in the client portal under Reports.' : ''}`, 'report', { name: `${r.name}.${r.format}`, sheets });
-  st = { ...st, schedules: st.schedules.map((x) => (x.id === id ? { ...x, lastSent: Date.now(), nextSend: addDays(x.nextSend, x.frequency === 'Weekly' ? 7 : 30) } : x)) };
-  st = notify(st, s.members.filter((m) => m.accountId === acc.id).map((m) => m.id), 'report', `New report: ${r.name}`, '/insights?tab=sent');
-  return audit(st, 'Sent scheduled report', `${r.name} to ${r.recipients.join(', ')}`, acc.id);
-}
-
 export function ReportsPage() {
-  const { s, set, me, toast } = useStore();
+  const { s, set, me, toast, act } = useStore();
   const { query } = useRoute();
   const tab = query.get('tab') ?? 'schedules';
   const accs = visibleAccounts(s, me);
@@ -64,11 +35,11 @@ export function ReportsPage() {
           <thead><tr><th className="l">Active</th><th className="l">Report</th><th className="l">Recipients</th><th className="l">Schedule</th><th className="l">Next send</th><th className="l">Last sent</th><th /></tr></thead>
           <tbody>{schedules.map((r) => (
             <tr key={r.id}>
-              <td className="l">{!me.accountId && <Switch on={r.active} label={`${r.name} active`} onChange={(v) => set((x) => audit({ ...x, schedules: x.schedules.map((y) => (y.id === r.id ? { ...y, active: v } : y)) }, v ? 'Resumed report' : 'Paused report', r.name, r.accountId))} />}</td>
+              <td className="l">{!me.accountId && <Switch on={r.active} label={`${r.name} active`} onChange={(v) => act('setScheduleActive', { id: r.id, active: v })} />}</td>
               <td className="l" style={{ whiteSpace: 'normal' }}><span className="cell-main">{r.name}</span><span className="cell-sub">{accountOf(s, r.accountId)?.name} · {r.campaignIds.map((id) => s.campaigns.find((c) => c.id === id)?.name).join(', ')} · .{r.format}{r.includeProof ? ' · with proof of play' : ''}</span></td>
               <td className="l small" style={{ whiteSpace: 'normal' }}>{r.recipients.join(', ')}</td>
               <td className="l">{r.frequency} · {r.day}</td><td className="l num">{r.active ? r.nextSend : 'Paused'}</td><td className="l">{r.lastSent ? ago(r.lastSent) : '—'}</td>
-              <td><button className="btn sm" onClick={() => setPreview(r.id)}>Preview</button>{!me.accountId && <><button className="btn sm" onClick={() => setEditing(r)}>Edit</button><button className="btn sm primary" onClick={() => { set((x) => sendReport(x, r.id)); toast(`Emailed to ${r.recipients.length} recipient(s). See Admin → Email outbox.`); }}>Send now</button></>}</td>
+              <td><button className="btn sm" onClick={() => setPreview(r.id)}>Preview</button>{!me.accountId && <><button className="btn sm" onClick={() => setEditing(r)}>Edit</button><button className="btn sm primary" onClick={() => { act('sendReport', { id: r.id }); toast(`Emailed to ${r.recipients.length} recipient(s). See Admin → Email outbox.`); }}>Send now</button></>}</td>
             </tr>
           ))}</tbody></table></div></section>
       ))}
@@ -91,7 +62,7 @@ export function ReportsPage() {
 }
 
 function ScheduleDialog({ r, onClose }: { r?: ReportSchedule; onClose: () => void }) {
-  const { s, set, toast } = useStore();
+  const { s, set, toast, act } = useStore();
   const advs = s.accounts.filter((a) => a.kind === 'advertiser');
   const [f, setF] = useState<ReportSchedule>(r ?? { id: newId('rs'), accountId: advs[0].id, name: '', recipients: [], frequency: 'Weekly', day: 'Monday', nextSend: '2026-12-07', format: 'xlsx', includeProof: true, campaignIds: [], active: true });
   const camps = s.campaigns.filter((c) => c.accountId === f.accountId);
@@ -102,7 +73,7 @@ function ScheduleDialog({ r, onClose }: { r?: ReportSchedule; onClose: () => voi
   return (
     <Dialog title={r ? 'Edit scheduled report' : 'Schedule a report'} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!f.name.trim() || !emails.length || !f.campaignIds.length} onClick={() => {
       const next = { ...f, recipients: emails, name: f.name.trim() };
-      set((x) => audit({ ...x, schedules: r ? x.schedules.map((y) => (y.id === r.id ? next : y)) : [...x.schedules, next] }, r ? 'Edited report schedule' : 'Scheduled report', `${next.name} → ${emails.join(', ')}`, f.accountId));
+      act('saveSchedule', { schedule: next });
       toast(r ? 'Saved.' : `Scheduled. First send ${f.nextSend}.`); onClose(); }}>Save</button></>}>
       <div className="row wrap" style={{ gap: 12 }}>
         <label className="field grow"><span className="lbl">Advertiser</span><select className="input" value={f.accountId} onChange={(e) => { up({ accountId: e.target.value, campaignIds: [] }); setRcp(s.members.find((m) => m.accountId === e.target.value)?.email ?? ''); }} disabled={!!r}>{advs.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
@@ -123,7 +94,7 @@ function ScheduleDialog({ r, onClose }: { r?: ReportSchedule; onClose: () => voi
 
 // ── proof of play ──
 function ProofOfPlay({ accountIds }: { accountIds: string[] }) {
-  const { s, me } = useStore();
+  const { s, me, act } = useStore();
   const [camp, setCamp] = useState('');
   const [open, setOpen] = useState<ProofItem | null>(null);
   const items = s.proof.filter((p) => (!me.accountId || accountIds.includes(p.accountId)) && (!camp || p.campaignId === camp)).sort((a, b) => b.at - a.at);
@@ -144,7 +115,7 @@ function ProofOfPlay({ accountIds }: { accountIds: string[] }) {
   );
 }
 function ProofMeta({ p }: { p: ProofItem }) {
-  const { s } = useStore();
+  const { s, act } = useStore();
   return <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
     <b style={{ fontSize: 13 }}>{s.creatives.find((c) => c.id === p.creativeId)?.name}</b>
     <span className="cell-sub">{p.level} · {p.placement} · {Math.round(p.viewable * 100)}% {p.placement === 'Radio' ? 'audible' : 'viewable'} · {p.seconds}s</span>
@@ -153,7 +124,7 @@ function ProofMeta({ p }: { p: ProofItem }) {
 }
 /** A capture: the clip itself, or the placement as the player saw it with the capture stamp. */
 function ProofShot({ p, big }: { p: ProofItem; big?: boolean }) {
-  const { s } = useStore();
+  const { s, act } = useStore();
   const c = s.creatives.find((x) => x.id === p.creativeId);
   if (!c) return null;
   const stamp = <div className="game-hud num" style={{ color: 'rgba(255,255,255,.8)' }}>● REC · {new Date(p.at).toISOString().slice(0, 16).replace('T', ' ')} · {p.level.toUpperCase()} · {p.session}</div>;

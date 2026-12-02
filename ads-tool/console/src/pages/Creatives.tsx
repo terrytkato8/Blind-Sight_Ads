@@ -7,7 +7,7 @@ import { decide, memberName, useStore } from '../store';
 import { ShareButton } from '../components/Share';
 import { Badge, Dialog, Octo, stepPath, useIsMobile } from '../components/ui';
 import { InGamePreview, UploadPortal } from '../components/creative';
-import { sendToClient } from './Approvals';
+import { sendToClient } from '../ops';
 
 const TONE: Record<CheckTone, { bg: string; dot: string; glyph: string; state: string }> = {
   pass: { bg: '#F2F8F4', dot: '#1A7F4B', glyph: '✓', state: 'Pass' },
@@ -36,7 +36,7 @@ function verdict(c: Creative) {
 }
 
 export function Creatives() {
-  const { s, set, ws, me, toast, log } = useStore();
+  const { s, set, ws, me, toast, log, act } = useStore();
   const { query } = useRoute();
   const mobile = useIsMobile();
   const mine = s.creatives.filter((c) => c.workspaceId === ws.id);
@@ -59,7 +59,7 @@ export function Creatives() {
     const before = c.review;
     const toClient = r === 'Approved' && !!c.accountId && !!s.accounts.find((a) => a.id === c.accountId)?.brandSafety.requireApproval;
     if (toClient) r = 'Advertiser review';
-    set((x) => (toClient ? sendToClient(x, c) : decide(x, c.id, r)));
+    act('reviewCreative', { creativeId: c.id, review: toClient ? 'Approved' : r });
     setDecided((d) => ({ ...d, [c.id]: r }));
     log(`${r === 'Approved' ? 'approved' : r === 'Rejected' ? 'rejected' : 'requested changes to'} “${c.name}”`, `/creatives?c=${c.id}`);
     toast(toClient ? `${c.name}: approved by Kato.8, sent to ${s.accounts.find((a) => a.id === c.accountId)?.name} for their approval.` : `${c.name}: ${r.toLowerCase()}.`, () => set((x) => decide(x, c.id, before)));
@@ -255,7 +255,7 @@ function MobileReview({ items, onDecide }: { items: Creative[]; onDecide: (c: Cr
 
 /** Upload a creative for an asset. Kato's checks run on what can be checked from the text and format. */
 function UploadDialog({ onClose }: { onClose: () => void }) {
-  const { s, set, ws, me, toast, log } = useStore();
+  const { s, set, ws, me, toast, log, act } = useStore();
   const assets = s.assets.filter((a) => a.workspaceId === ws.id);
   const [f, setF] = useState({ name: '', assetId: assets[0]?.id ?? '', format: 'Image 1:1', headline: '', body: '', cta: 'Shop now', channels: ['meta'] as ChannelId[], file: '' });
   const up = (k: keyof typeof f, v: any) => setF((x) => ({ ...x, [k]: v }));

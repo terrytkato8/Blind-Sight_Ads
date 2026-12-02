@@ -39,7 +39,7 @@ export function Outbox() {
     <section className="card">
       <p className="small muted" style={{ margin: 0 }}>Demo: notifications, receipts, signature requests and scheduled reports land here instead of being sent. {s.emails.length} emails.</p>
       <ul className="feed">{s.emails.map((e) => (
-        <li key={e.id}><span className="tag">{e.kind}</span><button className="grow" style={{ textAlign: 'left', border: 0, background: 'none', padding: 0 }} onClick={() => setOpen(e)}><b>{e.subject}</b><br /><span className="cell-sub">To {e.to.join(', ')}{e.attachment ? ` · 📎 ${e.attachment.name}` : ''}</span></button><span className="cell-sub">{ago(e.at)}</span></li>
+        <li key={e.id}><span className="tag">{e.kind}</span><button className="grow" style={{ textAlign: 'left', border: 0, background: 'none', padding: 0 }} onClick={() => setOpen(e)}><b>{e.subject}</b><br /><span className="cell-sub">To {e.to.join(', ')}{e.attachment ? ` · 📎 ${e.attachment.name}` : ''}</span></button>{e.status && <span className="tag" style={{ background: e.status === 'sent' ? '#E8F3EC' : e.status === 'failed' ? '#FDEBE3' : 'var(--chip)' }} title={e.error}>{e.status === 'logged' ? 'not sent (outbox only)' : e.status}</span>}<span className="cell-sub">{ago(e.at)}</span></li>
       ))}</ul>
       {open && (
         <Dialog title={open.subject} onClose={() => setOpen(null)} footer={open.attachment ? <button className="btn" onClick={() => downloadXlsx(open.attachment!.sheets, open.attachment!.name.replace(/\.\w+$/, ''))}>Download {open.attachment.name}</button> : undefined}>

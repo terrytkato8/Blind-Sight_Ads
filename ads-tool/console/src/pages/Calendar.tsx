@@ -36,7 +36,7 @@ export function allEvents(s: State, accountIds: string[] | null): (CalEvent & { 
 }
 
 export function CalendarPage() {
-  const { s, set, me, toast } = useStore();
+  const { s, set, me, toast, act } = useStore();
   const accIds = me.accountId ? visibleAccounts(s, me).map((a) => a.id) : null;
   const events = useMemo(() => allEvents(s, accIds), [s, me.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [month, setMonth] = useState('2026-12');
@@ -87,7 +87,7 @@ export function CalendarPage() {
       </div>
       {open && (
         <Dialog title={open.title} onClose={() => setOpen(null)} footer={<>
-          {!(open as any).derived && (open.byId === me.id || !me.accountId) && <button className="btn danger" onClick={() => { set((x) => audit({ ...x, events: x.events.filter((e) => e.id !== open.id) }, 'Deleted event', open.title, open.accountId)); setOpen(null); }}>Delete</button>}
+          {!(open as any).derived && (open.byId === me.id || !me.accountId) && <button className="btn danger" onClick={() => { act('deleteEvent', { id: open.id }); setOpen(null); }}>Delete</button>}
           <span className="grow" />{open.link && <a className="btn primary" href={`#${open.link}`} onClick={() => setOpen(null)}>Open</a>}</>}>
           <p style={{ margin: 0 }}><span className="tag" style={{ background: `${colorOf(open.kind)}22` }}>{KINDS.find((k) => k.k === open.kind)!.label}</span> {open.start}{open.end ? ` → ${open.end}` : ''}</p>
           {open.accountId && <p className="small" style={{ margin: 0 }}>Account: {accountOf(s, open.accountId)?.name}</p>}
@@ -101,13 +101,13 @@ export function CalendarPage() {
 }
 
 function AddEvent({ day, onClose }: { day: string; onClose: () => void }) {
-  const { s, set, me, toast } = useStore();
+  const { s, set, me, toast, act } = useStore();
   const [f, setF] = useState({ title: '', kind: 'meeting' as Kind, start: day, end: '', accountId: me.accountId ?? '', note: '' });
   const up = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
   return (
     <Dialog title="Add to the shared calendar" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!f.title.trim()} onClick={() => {
       const e: CalEvent = { id: newId('ev'), workspaceId: s.workspaceId, title: f.title.trim(), kind: f.kind, start: f.start, end: f.end || undefined, accountId: f.accountId || undefined, byId: me.id, note: f.note || undefined };
-      set((x) => audit({ ...x, events: [...x.events, e] }, 'Added event', `${e.title} on ${e.start}`, e.accountId)); toast('Added. Everyone sharing the calendar sees it.'); onClose(); }}>Add</button></>}>
+      act('addEvent', { id: e.id, title: e.title, kind: e.kind, start: e.start, end: e.end, accountId: e.accountId, note: e.note }); toast('Added. Everyone sharing the calendar sees it.'); onClose(); }}>Add</button></>}>
       <label className="field"><span className="lbl">Title</span><input className="input" autoFocus value={f.title} onChange={(e) => up('title', e.target.value)} /></label>
       <div className="row wrap" style={{ gap: 12 }}>
         <label className="field"><span className="lbl">Type</span><select className="input" value={f.kind} onChange={(e) => up('kind', e.target.value)}>{KINDS.map((k) => <option key={k.k} value={k.k}>{k.label}</option>)}</select></label>

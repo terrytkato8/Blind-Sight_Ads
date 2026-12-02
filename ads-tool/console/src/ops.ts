@@ -1,7 +1,10 @@
-import { newId } from './data/seed';
-import type { Account, AccountRole, Deal, Email, Envelope, Invoice, Member, NotifKind, Payout, Prepaid, SheetData, Ticket } from './data/types';
-import { ipOf, memberName, type State } from './store';
-import { money } from './lib/format';
+import { METRICS, dayIso, newId } from './data/seed.js';
+import { FULL, ctr, daily } from './data/metrics.js';
+import { rows as buildRows, rowsSheet } from './lib/report.js';
+import { versionsOf } from './core/specs.js';
+import type { Account, AccountRole, Creative, Deal, Email, Envelope, Invoice, Member, NotifKind, Payout, Prepaid, ProofItem, ReportSchedule, ReviewState, SheetData, Ticket } from './data/types.js';
+import { ipOf, memberName, type State } from './core/state.js';
+import { money } from './lib/format.js';
 
 // Pure state updates for deals, billing, messaging, support and admin. Every one writes the audit log; the ones other
 // people need to know about send notifications (and emails, per each person's settings) to the email outbox.
@@ -256,3 +259,58 @@ export const statementSheet = (p: Payout, studio: string): SheetData => ({ name:
   ['Item', 'Impressions', 'Revenue'], ...p.lines.map((l) => [l.item, l.impressions, l.revenue]), [],
   ['Gross revenue', null, p.gross], [`Studio share (${Math.round(p.share * 100)}%)`, null, p.net], ['Kato.8 fee', null, p.gross - p.net],
 ] });
+
+// ── creative decisions (client approvals) ──
+
+/** Record an advertiser's decision on a creative: status, notifications, email, audit, and a note in its thread. */
+export function decideAsClient(s: State, c: Creative, review: ReviewState, note: string): State {
+  const who = memberName(s, s.userId), v = versionsOf(c).length;
+  let st: State = { ...s, creatives: s.creatives.map((x) => (x.id === c.id ? { ...x, review, updatedAt: Date.now() } : x)) };
+  let th: string; [st, th] = ensureThread(st, 'creative', c.id, c.name, c.accountId);
+  st = postMessage(st, th, `${review === 'Approved' ? '✓ Approved' : '↺ Changes requested on'} v${v}${note ? `: ${note}` : '.'}`);
+  const team = [c.byId, ...peopleWith(st, c.accountId ?? '', 'edit').filter((m) => !m.accountId).map((m) => m.id)];
+  st = notify(st, team, 'approval', `${who} ${review === 'Approved' ? 'approved' : 'requested changes to'} ${c.name} (v${v})`, `/approvals?c=${c.id}`, { subject: `${review === 'Approved' ? 'Approved' : 'Changes requested'}: ${c.name}`, body: note || '' });
+  return audit(st, review === 'Approved' ? 'Approved creative' : 'Requested creative changes', `${c.name} v${v}${note ? `: ${note}` : ''}`, c.accountId);
+}
+/** Kato.8 approved it internally; it now waits for the advertiser's approvers. */
+export function sendToClient(s: State, c: Creative): State {
+  const approvers = peopleWith(s, c.accountId!, 'approve').filter((m) => m.accountId === c.accountId);
+  let st: State = { ...s, creatives: s.creatives.map((x) => (x.id === c.id ? { ...x, review: 'Advertiser review', updatedAt: Date.now() } : x)) };
+  st = notify(st, approvers.map((m) => m.id), 'approval', `${c.name} (v${versionsOf(c).length}) is ready for your approval`, `/approvals?c=${c.id}`, { subject: `Creative ready for approval: ${c.name}`, body: 'Approve it or request changes; you can pin comments to exact spots on the creative.' });
+  if (!approvers.length) st = sendEmail(st, [accountOf(s, c.accountId)!.billingEmail], `Creative ready for approval: ${c.name}`, 'Open Kato.8 Ads to review it.', 'approval');
+  return audit(st, 'Sent creative for client approval', c.name, c.accountId);
+}
+
+
+// ── scheduled reports ──
+
+const addDaysR = (day: string, n: number) => { const d = new Date(`${day}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+export function proofSheet(s: State, items: ProofItem[]): SheetData {
+  return { name: 'Proof of play', formats: ['text', 'text', 'text', 'text', 'text', 'text', 'text', 'pct', 'int'], rows: [
+    ['Captured (UTC)', 'Campaign', 'Creative', 'Type', 'Level', 'Placement', 'Session · build', 'Viewable share', 'Seconds in view'],
+    ...items.map((p) => [new Date(p.at).toISOString().replace('T', ' ').slice(0, 16), s.campaigns.find((c) => c.id === p.campaignId)?.name ?? '', s.creatives.find((c) => c.id === p.creativeId)?.name ?? '', p.kind, p.level, p.placement, `${p.session} · ${p.build}`, p.viewable, p.seconds]),
+  ] };
+}
+/** The report a schedule sends: campaigns, ad sets, ads, daily delivery, and proof of play when asked for. */
+export function reportSheets(s: State, r: ReportSchedule): SheetData[] {
+  const f = { workspaceId: s.workspaceId };
+  const pick = <T extends { campaignId?: string }>(rs: T[]) => rs.filter((x) => r.campaignIds.includes(x.campaignId ?? ''));
+  const ids = s.adsets.filter((a) => r.campaignIds.includes(a.campaignId)).map((a) => a.id);
+  const days = daily(METRICS, ids, FULL);
+  const sheets: SheetData[] = [
+    { name: 'Daily', formats: ['text', 'int', 'int', 'pct', 'money'], rows: [['Date', 'Impressions', 'Interactions', 'Interaction rate', 'Spend'], ...days.map((t, i) => [dayIso(i), Math.round(t.impr), Math.round(t.clicks), ctr(t), Math.round(t.spend * 100) / 100])] },
+    rowsSheet('Campaigns', pick(buildRows(s, 'Campaigns', FULL, f))), rowsSheet('Ad sets', pick(buildRows(s, 'Ad sets', FULL, f))), rowsSheet('Ads', pick(buildRows(s, 'Ads', FULL, f))),
+  ];
+  if (r.includeProof) sheets.push(proofSheet(s, s.proof.filter((p) => r.campaignIds.includes(p.campaignId))));
+  return sheets;
+}
+export function sendReport(s: State, id: string): State {
+  const r = s.schedules.find((x) => x.id === id)!;
+  const acc = accountOf(s, r.accountId)!;
+  const sheets = reportSheets(s, r);
+  let st = sendEmail(s, r.recipients, `${r.name} — ${acc.name}`, `Your ${r.frequency.toLowerCase()} report from Kato.8 Ads is attached (${sheets.map((x) => x.name).join(', ')}).${r.includeProof ? ' Proof-of-play screenshots and clips are in the client portal under Reports.' : ''}`, 'report', { name: `${r.name}.${r.format}`, sheets });
+  st = { ...st, schedules: st.schedules.map((x) => (x.id === id ? { ...x, lastSent: Date.now(), nextSend: addDaysR(x.nextSend, x.frequency === 'Weekly' ? 7 : 30) } : x)) };
+  st = notify(st, s.members.filter((m) => m.accountId === acc.id).map((m) => m.id), 'report', `New report: ${r.name}`, '/insights?tab=sent');
+  return audit(st, 'Sent scheduled report', `${r.name} to ${r.recipients.join(', ')}`, acc.id);
+}
+

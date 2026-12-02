@@ -67,23 +67,29 @@ Audiences and Goals are not designed yet and show a placeholder.
 their account: approvals, messages, deals and IOs, billing or payouts, reports and proof, calendar, support. Switch to them from
 the account menu to try the client side of each flow.
 
-**What is simulated in the demo, and where the real service plugs in** (all in `src/ops.ts`):
+**Two ways to run.** On its own (the Vercel site, `npm run dev`) the console is a demo: sample data in this browser, and you
+can switch people from the account menu. Served by the Kato.8 Ads server (`/console/`), or pointed at one with
+`?api=https://server`, it signs people in and the server holds the data:
 
-* E-signature: `approveSow` / `signEnvelope` / `declineEnvelope` model a DocuSign envelope (signers in order, statuses, completed
-  document). Production: create the envelope with the DocuSign eSignature REST API from the IO, embed or email the signing
-  session, and update the deal from DocuSign Connect webhooks.
-* Payments: `payInvoice` / `topUp` / `settleAch`. The card and ACH forms validate (Luhn, ABA checksum, expiry, NACHA
-  authorization) but **only accept test numbers** (4242 4242 4242 4242, routing 110000000) and store only the last 4 digits.
-  Production: the payment processor’s hosted fields and webhooks; ACH settles asynchronously.
-* Email: `sendEmail` writes to the outbox (Team & admin → Email outbox) instead of sending.
+* Every action that touches deals, money, messages, tickets, approvals, contracts or roles is a named action
+  (`src/core/actions.ts`). The browser shows the result at once; the server checks the person may do it, runs the same
+  code (`src/core/`, `src/ops.ts` are imported by `backend/src/console/`), and its result is kept.
+* Everyday edits (campaigns, views, assets) go up as record changes; the server checks and audits each one.
+* Clients see only their own account, enforced by the server. Changes reach every open browser at once (server push).
+* Payments go through Stripe (or test mode), e-signature through DocuSign (or in-app), email through Resend (or the
+  outbox). Uploads are stored on the server, which reads each file’s real type, size and length for the spec checks.
+
+Setting it up: `../DEPLOY.md`. Server code: `../backend/src/console/`, tests: `../backend/test/console.test.ts`.
 
 ## Code
 
 ```
 src/data/seed.ts      sample workspaces, team, assets, campaigns, ad sets, ads, creatives and daily metrics (Nov 1–24 vs Oct 1–24)
 src/data/metrics.ts   totals, daily series, CTR / CPA / ROAS, date ranges
-src/store.tsx         app state (localStorage), selectors, sharing rules, budget updates
+src/core/             React-free rules shared with the server: state, actions, creative specs, spreadsheet files
+src/store.tsx         demo store (this browser) and server store (sign-in, sync, server push)
 src/ops.ts            deals pipeline, billing, messaging, support, permissions, notifications, email, audit
+src/lib/api.ts        talking to the backend
 src/data/seed2.ts     sample accounts, deals, invoices, payouts, threads, tickets, pins, calendar, reports, proof of play
 src/lib/report.ts     rows for every level and the spreadsheet workbook, shared by tables and exports
 src/lib/export.ts     .xlsx / .csv / clipboard export

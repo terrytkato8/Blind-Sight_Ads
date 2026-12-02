@@ -12,7 +12,7 @@ import { Avatar, Dialog, SidePanel, useIsMobile } from '../components/ui';
 const KIND: Record<Thread['kind'], string> = { campaign: 'Campaign', account: 'Account', deal: 'Deal', ticket: 'Ticket', creative: 'Creative' };
 
 export function MessagesPage() {
-  const { s, set, me } = useStore();
+  const { s, set, me, act } = useStore();
   const { query } = useRoute();
   const mobile = useIsMobile();
   const [filter, setFilter] = useState<'all' | 'mentions' | Thread['kind']>('all');
@@ -61,7 +61,7 @@ export function MessagesPage() {
       </div>
       {starting && <NewThread onClose={() => setStarting(false)} onCreate={(kind, refId, title, accountId, text) => {
         let id = '';
-        set((x) => { const [y, tid] = ensureThread(x, kind, refId, title, accountId); id = tid; return text ? postMessage(y, tid, text) : y; });
+        (id = s.threads.find((t) => t.kind === kind && t.refId === refId)?.id ?? `th_${kind}_${refId}`, act('post', { kind, refId, title, accountId, text }));
         setStarting(false); setTimeout(() => navigate(`/messages?t=${id}`), 0);
       }} />}
     </div>
@@ -69,7 +69,7 @@ export function MessagesPage() {
 }
 
 function NewThread({ onClose, onCreate }: { onClose: () => void; onCreate: (k: Thread['kind'], refId: string, title: string, accountId: string | undefined, text: string) => void }) {
-  const { s, me } = useStore();
+  const { s, me, act } = useStore();
   const accs = visibleAccounts(s, me);
   const opts = [
     ...accs.map((a) => ({ k: 'account' as const, id: a.id, title: a.name, acc: a.id, label: `Account · ${a.name}` })),
@@ -116,7 +116,7 @@ const PRI_BG: Record<Priority, string> = { Urgent: '#FDEBE3', High: 'var(--amber
 
 export function SupportPage() {
   useTick();
-  const { s, set, me, toast } = useStore();
+  const { s, set, me, toast, act } = useStore();
   const { query } = useRoute();
   const [view, setView] = useState<'open' | 'mine' | 'breaching' | 'all'>(me.accountId ? 'all' : 'open');
   const [adding, setAdding] = useState(false);
@@ -127,7 +127,7 @@ export function SupportPage() {
   const list = all.filter((t) => view === 'all' || (view === 'open' ? !['Resolved', 'Closed'].includes(t.status) : view === 'mine' ? t.ownerId === me.id && !['Resolved', 'Closed'].includes(t.status) : breaching(t)))
     .sort((a, b) => PRI.indexOf(a.priority) - PRI.indexOf(b.priority) || a.createdAt - b.createdAt);
   const cur = s.tickets.find((t) => t.id === query.get('t'));
-  const upd = (t: Ticket, patch: Partial<Ticket>) => set((x) => setTicket(x, t.id, patch));
+  const upd = (t: Ticket, patch: Partial<Ticket>) => act('setTicket', { id: t.id, patch: patch as any });
   return (
     <div className="page" style={{ maxWidth: 1600 }}>
       <div className="page-head">
@@ -170,20 +170,14 @@ export function SupportPage() {
 }
 
 function NewTicket({ onClose }: { onClose: () => void }) {
-  const { s, set, me, toast } = useStore();
+  const { s, set, me, toast, act } = useStore();
   const accs = visibleAccounts(s, me);
   const [f, setF] = useState({ accountId: me.accountId ?? accs[0]?.id ?? '', subject: '', category: 'Delivery', priority: 'Normal' as Priority, body: '' });
   const up = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
   const save = () => {
     const id = `tk_${100 + s.tickets.length + 5}`;
     const owner = s.members.find((m) => !m.accountId && (f.category === 'Billing' ? m.teams.includes('t_finance') : f.category.startsWith('Creative') ? m.teams.includes('t_creative') : m.id === 'u_jordan'))?.id ?? 'u_terry';
-    set((x) => {
-      const [y, th] = ensureThread(x, 'ticket', id, `Ticket #${id.slice(3)}`, f.accountId);
-      let z: typeof y = { ...y, tickets: [{ id, accountId: f.accountId, subject: f.subject.trim(), category: f.category, status: 'New', priority: f.priority, ownerId: owner, requesterId: me.id, createdAt: Date.now(), pausedMs: 0, threadId: th }, ...y.tickets] };
-      if (f.body.trim()) z = { ...z, messages: [...z.messages, { id: newId('ms'), threadId: th, byId: me.id, text: f.body.trim(), at: Date.now(), mentions: [] }] };
-      z = notify(z, [owner], 'ticket', `New ${f.priority.toLowerCase()} ticket #${id.slice(3)} from ${accountOf(x, f.accountId)?.name}: ${f.subject.trim()} · first response due in ${SLA[f.priority].first}h`, `/support?t=${id}`, { subject: `[#${id.slice(3)}] ${f.subject.trim()}`, body: f.body.trim() || f.subject.trim() });
-      return audit(z, 'Opened ticket', `#${id.slice(3)} ${f.subject.trim()} (${f.priority})`, f.accountId);
-    });
+    act('openTicket', { id, accountId: f.accountId, subject: f.subject, category: f.category, priority: f.priority, body: f.body });
     toast(`Ticket #${id.slice(3)} opened and assigned to ${memberName(s, owner)}.`); onClose(); navigate(`/support?t=${id}`);
   };
   return (

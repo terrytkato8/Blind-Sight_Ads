@@ -1,5 +1,5 @@
-import { DAYS } from './seed';
-import type { Ad, AdSet, Metrics, Series } from './types';
+import { DAYS } from './seed.js';
+import type { Ad, AdSet, Metrics, Series } from './types.js';
 
 export interface Totals { spend: number; impr: number; clicks: number; conv: number; rev: number }
 export interface Range { from: number; to: number } // inclusive day indexes into the sample month

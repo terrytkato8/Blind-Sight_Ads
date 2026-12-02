@@ -12,7 +12,7 @@ import { SowDoc } from './Deals';
 const ROLES: AccountRole[] = ['Owner', 'Admin', 'Buyer', 'Approver', 'Finance', 'Viewer'];
 
 export function AccountsPage() {
-  const { s, me } = useStore();
+  const { s, me, act } = useStore();
   const accs = visibleAccounts(s, me);
   if (me.accountId) return <AccountDetail id={me.accountId} />;
   return (
@@ -40,7 +40,7 @@ export function AccountsPage() {
 }
 
 export function AccountDetail({ id }: { id: string }) {
-  const { s, set, me, toast } = useStore();
+  const { s, set, me, toast, act } = useStore();
   const { query } = useRoute();
   const a = accountOf(s, id);
   const tab = query.get('tab') ?? 'people';
@@ -51,9 +51,7 @@ export function AccountDetail({ id }: { id: string }) {
   const mayRoles = can(s, me.id, 'manage-roles', a.id), mayRules = can(s, me.id, 'edit-rules', a.id);
   const people = [...new Set([...Object.keys(a.roles), ...s.members.filter((m) => m.accountId === a.id).map((m) => m.id)])].map((uid) => s.members.find((m) => m.id === uid)!).filter(Boolean);
   const setRole = (uid: string, r: AccountRole | '') => {
-    set((x) => { let y = { ...x, accounts: x.accounts.map((z) => { if (z.id !== a.id) return z; const roles = { ...z.roles }; if (r) roles[uid] = r; else delete roles[uid]; return { ...z, roles }; }) };
-      y = notify(y, [uid], 'system', r ? `Your role on ${a.name} is now ${r}` : `You were removed from ${a.name}`, `/accounts/${a.id}`);
-      return audit(y, 'Changed role', `${memberName(x, uid)} on ${a.name}: ${a.roles[uid] ?? 'none'} → ${r || 'removed'}`, a.id); });
+    act('setRole', { accountId: a.id, userId: uid, role: r });
     toast('Role updated.');
   };
   const listEdit = (k: keyof BrandSafety, label: string) => (
@@ -110,7 +108,7 @@ export function AccountDetail({ id }: { id: string }) {
             <label className="row" style={{ gap: 10 }}><Switch on={R.requireApproval} label="Require client approval" onChange={(v) => mayRules && setRules({ ...R, requireApproval: v })} /><span className="small"><b>Require {a.name}’s approval</b> before a creative goes live</span></label>
           </div>
           <label className="field"><span className="lbl">Notes</span><textarea className="input" rows={2} disabled={!mayRules} value={R.notes} onChange={(e) => setRules({ ...R, notes: e.target.value })} /></label>
-          {rules && <div className="row" style={{ gap: 8 }}><button className="btn primary" onClick={() => { set((x) => audit({ ...x, accounts: x.accounts.map((z) => (z.id === a.id ? { ...z, brandSafety: rules } : z)) }, 'Changed brand safety rules', `${a.name}: ${Object.keys(rules).filter((k) => JSON.stringify((rules as any)[k]) !== JSON.stringify((a.brandSafety as any)[k])).join(', ')}`, a.id)); setRules(null); toast('Rules saved and logged.'); }}>Save rules</button><button className="btn" onClick={() => setRules(null)}>Discard</button></div>}
+          {rules && <div className="row" style={{ gap: 8 }}><button className="btn primary" onClick={() => { act('setBrandSafety', { accountId: a.id, rules }); setRules(null); toast('Rules saved and logged.'); }}>Save rules</button><button className="btn" onClick={() => setRules(null)}>Discard</button></div>}
           <p className="small muted" style={{ margin: 0 }}>Last changed: {(() => { const e = s.audit.find((x) => x.accountId === a.id && x.action === 'Changed brand safety rules'); return e ? `${memberName(s, e.actorId)}, ${ago(e.at)}` : 'not since the account was set up'; })()}.</p>
         </section>
       )}
@@ -121,21 +119,21 @@ export function AccountDetail({ id }: { id: string }) {
 }
 
 export function NotificationsPage() {
-  const { s, set, me } = useStore();
+  const { s, set, me, act } = useStore();
   const [unreadOnly, setUnreadOnly] = useState(false);
   const mine = s.notifications.filter((n) => n.userId === me.id && (!unreadOnly || !n.read));
   const kinds = Object.keys(KIND_LABEL) as NotifKind[];
-  const setPref = (k: NotifKind, ch: 'app' | 'email', v: boolean) => set((x) => ({ ...x, notifPrefs: { ...x.notifPrefs, [me.id]: { ...x.notifPrefs[me.id], [k]: { ...prefFor(x, me.id, k), [ch]: v } } } }));
+  const setPref = (k: NotifKind, ch: 'app' | 'email', v: boolean) => act('setNotifPref', { kind: k, channel: ch, value: v });
   return (
     <div className="page">
       <div className="page-head"><div><p className="eyebrow">{me.name}</p><h1 className="h1">Notifications</h1></div>
-        <div className="row" style={{ gap: 8 }}><button className="btn" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(!unreadOnly)}>Unread only</button><button className="btn" onClick={() => set((x) => ({ ...x, notifications: x.notifications.map((n) => (n.userId === me.id ? { ...n, read: true } : n)) }))}>Mark all read</button></div></div>
+        <div className="row" style={{ gap: 8 }}><button className="btn" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(!unreadOnly)}>Unread only</button><button className="btn" onClick={() => act('markRead', {})}>Mark all read</button></div></div>
       <div className="row" style={{ alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
         <section className="card" style={{ flex: '2 1 480px', minWidth: 0 }}>
           {mine.length === 0 && <p className="muted" style={{ margin: 0 }}>You’re all caught up.</p>}
           <ul className="feed">{mine.map((n) => (
             <li key={n.id} style={{ background: n.read ? undefined : '#FDF6F8' }}><span className="tag">{KIND_LABEL[n.kind]}</span>
-              <span className="grow">{n.link ? <a href={`#${n.link}`} onClick={() => set((x) => ({ ...x, notifications: x.notifications.map((y) => (y.id === n.id ? { ...y, read: true } : y)) }))} style={{ fontWeight: n.read ? 400 : 600 }}>{n.text}</a> : n.text}</span><span className="cell-sub">{ago(n.at)}</span></li>
+              <span className="grow">{n.link ? <a href={`#${n.link}`} onClick={() => act('markRead', { id: n.id })} style={{ fontWeight: n.read ? 400 : 600 }}>{n.text}</a> : n.text}</span><span className="cell-sub">{ago(n.at)}</span></li>
           ))}</ul>
         </section>
         <section className="card" style={{ flex: '1 1 320px', minWidth: 0 }}>

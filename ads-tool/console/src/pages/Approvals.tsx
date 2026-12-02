@@ -2,33 +2,15 @@ import { Fragment, useState } from 'react';
 import type { Creative, ReviewState } from '../data/types';
 import { ago } from '../lib/format';
 import { navigate, useRoute } from '../lib/router';
-import { accountOf, audit, can, ensureThread, notify, peopleWith, postMessage, sendEmail, visibleAccounts } from '../ops';
+import { accountOf, audit, can, decideAsClient, notify, peopleWith, visibleAccounts } from '../ops';
+export { decideAsClient, sendToClient } from '../ops';
 import { memberName, useStore, type State } from '../store';
 import { CheckList, CreativeArt, GalleryStatus, InGamePreview, MakerLine, PinBoard, UploadPortal, galleryStatus, liveIds, versionsOf } from '../components/creative';
 import { ThreadView } from '../components/Thread';
 import { Avatar, Badge, Dialog, Empty } from '../components/ui';
 
-/** Record an advertiser's decision on a creative: status, notifications, email, audit, and a note in its thread. */
-export function decideAsClient(s: State, c: Creative, review: ReviewState, note: string): State {
-  const who = memberName(s, s.userId), v = versionsOf(c).length;
-  let st: State = { ...s, creatives: s.creatives.map((x) => (x.id === c.id ? { ...x, review, updatedAt: Date.now() } : x)) };
-  let th: string; [st, th] = ensureThread(st, 'creative', c.id, c.name, c.accountId);
-  st = postMessage(st, th, `${review === 'Approved' ? '✓ Approved' : '↺ Changes requested on'} v${v}${note ? `: ${note}` : '.'}`);
-  const team = [c.byId, ...peopleWith(st, c.accountId ?? '', 'edit').filter((m) => !m.accountId).map((m) => m.id)];
-  st = notify(st, team, 'approval', `${who} ${review === 'Approved' ? 'approved' : 'requested changes to'} ${c.name} (v${v})`, `/approvals?c=${c.id}`, { subject: `${review === 'Approved' ? 'Approved' : 'Changes requested'}: ${c.name}`, body: note || '' });
-  return audit(st, review === 'Approved' ? 'Approved creative' : 'Requested creative changes', `${c.name} v${v}${note ? `: ${note}` : ''}`, c.accountId);
-}
-/** Kato.8 approved it internally; it now waits for the advertiser's approvers. */
-export function sendToClient(s: State, c: Creative): State {
-  const approvers = peopleWith(s, c.accountId!, 'approve').filter((m) => m.accountId === c.accountId);
-  let st: State = { ...s, creatives: s.creatives.map((x) => (x.id === c.id ? { ...x, review: 'Advertiser review', updatedAt: Date.now() } : x)) };
-  st = notify(st, approvers.map((m) => m.id), 'approval', `${c.name} (v${versionsOf(c).length}) is ready for your approval`, `/approvals?c=${c.id}`, { subject: `Creative ready for approval: ${c.name}`, body: 'Approve it or request changes; you can pin comments to exact spots on the creative.' });
-  if (!approvers.length) st = sendEmail(st, [accountOf(s, c.accountId)!.billingEmail], `Creative ready for approval: ${c.name}`, 'Open Kato.8 Ads to review it.', 'approval');
-  return audit(st, 'Sent creative for client approval', c.name, c.accountId);
-}
-
 export function ApprovalsPage() {
-  const { s, me } = useStore();
+  const { s, me, act } = useStore();
   const { query } = useRoute();
   const accs = visibleAccounts(s, me).map((a) => a.id);
   const mine = s.creatives.filter((c) => c.accountId && accs.includes(c.accountId));
@@ -60,7 +42,7 @@ export function ApprovalsPage() {
 }
 
 function ApprovalDetail({ c }: { c: Creative }) {
-  const { s, set, me, toast } = useStore();
+  const { s, set, me, toast, act } = useStore();
   const versions = versionsOf(c);
   const [v, setV] = useState(versions.length);
   const [tab, setTab] = useState<'pins' | 'game' | 'checks' | 'thread'>('pins');
@@ -96,7 +78,7 @@ function ApprovalDetail({ c }: { c: Creative }) {
           <span className="small muted grow">{openPins ? `${openPins} open comment${openPins === 1 ? '' : 's'} on v${versions.length}.` : 'No open comments.'}</span>
           <button className="btn lg" onClick={() => setDeciding('Changes requested')}>Request changes</button>
           <button className="btn primary lg" onClick={() => setDeciding('Approved')}>Approve v{versions.length}</button>
-        </> : <span className="small muted grow">Waiting for {approvers.map((m) => m.name).join(', ') || acc.name} — {!me.accountId && <>Demo: switch to {approvers[0]?.name ?? 'their contact'} in the account menu to approve as the client. <button className="btn sm" onClick={() => { set((x) => notify(x, approvers.map((m) => m.id), 'approval', `Reminder: ${c.name} is waiting for your approval`, `/approvals?c=${c.id}`, { subject: `Reminder: approve ${c.name}`, body: '' })); toast('Reminder sent.'); }}>Send reminder</button></>}</span>)
+        </> : <span className="small muted grow">Waiting for {approvers.map((m) => m.name).join(', ') || acc.name} — {!me.accountId && <>Demo: switch to {approvers[0]?.name ?? 'their contact'} in the account menu to approve as the client. <button className="btn sm" onClick={() => { act('remindApprovers', { creativeId: c.id }); toast('Reminder sent.'); }}>Send reminder</button></>}</span>)
           : <span className="small muted grow">{c.review === 'Changes requested' ? 'Changes requested. Upload a new version to send it back for approval.' : c.review === 'Approved' ? `Approved${galleryStatus(s, c, liveIds(s)) === 'Live' ? ' and live in game' : ''}.` : c.review}</span>}
         {!me.accountId && c.review === 'Changes requested' && <button className="btn primary" onClick={() => setNewVersion(true)}>Upload v{versions.length + 1}</button>}
       </div>
@@ -107,12 +89,12 @@ function ApprovalDetail({ c }: { c: Creative }) {
 }
 
 function DecideDialog({ c, review, onClose }: { c: Creative; review: ReviewState; onClose: () => void }) {
-  const { set, toast } = useStore();
+  const { set, toast, act } = useStore();
   const [note, setNote] = useState('');
   const need = review === 'Changes requested';
   return (
     <Dialog title={review === 'Approved' ? `Approve “${c.name}”?` : `Request changes to “${c.name}”`} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button>
-      <button className="btn primary" disabled={need && !note.trim()} onClick={() => { set((x) => decideAsClient(x, c, review, note.trim())); toast(review === 'Approved' ? 'Approved. Kato.8 was notified.' : 'Changes requested. Kato.8 was notified.'); onClose(); }}>{review === 'Approved' ? 'Approve' : 'Send'}</button></>}>
+      <button className="btn primary" disabled={need && !note.trim()} onClick={() => { act('decideAsClient', { creativeId: c.id, review, note: note.trim() }); toast(review === 'Approved' ? 'Approved. Kato.8 was notified.' : 'Changes requested. Kato.8 was notified.'); onClose(); }}>{review === 'Approved' ? 'Approve' : 'Send'}</button></>}>
       <p className="small muted" style={{ margin: 0 }}>{review === 'Approved' ? 'Approving lets Kato.8 put this version live on the placements in your IO.' : 'Pinned comments on the creative go along with this note.'}</p>
       <textarea className="input" rows={3} autoFocus value={note} onChange={(e) => setNote(e.target.value)} placeholder={need ? 'What should change?' : 'Note (optional)'} />
     </Dialog>
@@ -125,7 +107,7 @@ const STATUSES: (GalleryStatus | 'All')[] = ['All', 'Draft', 'In review', 'Chang
 const ST_BADGE: Record<GalleryStatus, string> = { Draft: 'Draft', 'In review': 'In review', 'Changes requested': 'Changes requested', Approved: 'Approved', Live: 'Active' };
 
 export function GalleryPage() {
-  const { s, me, ws } = useStore();
+  const { s, me, ws, act } = useStore();
   const { query } = useRoute();
   const live = liveIds(s);
   const accs = visibleAccounts(s, me).map((a) => a.id);
@@ -171,12 +153,12 @@ export function GalleryPage() {
 }
 
 function GalleryDetail({ c, onClose }: { c: Creative; onClose: () => void }) {
-  const { s, set, me, toast } = useStore();
+  const { s, set, me, toast, act } = useStore();
   const versions = versionsOf(c);
   const [tab, setTab] = useState<'versions' | 'game' | 'pins'>('versions');
   const [up, setUp] = useState(false);
   const st = galleryStatus(s, c);
-  const submit = () => { set((x) => audit({ ...x, creatives: x.creatives.map((y) => (y.id === c.id ? { ...y, review: 'In review', updatedAt: Date.now() } : y)) }, 'Submitted for review', c.name, c.accountId)); toast('Submitted for review.'); };
+  const submit = () => { act('submitCreative', { creativeId: c.id }); toast('Submitted for review.'); };
   return (
     <Dialog wide title={c.name} onClose={onClose} footer={<>
       <span className="grow small muted">Status: <b>{st}</b>{c.review === 'Advertiser review' ? ' (waiting on the advertiser)' : ''}</span>

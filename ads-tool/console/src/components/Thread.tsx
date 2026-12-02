@@ -7,7 +7,7 @@ import { Avatar } from './ui';
 
 /** Render a message with @mentions highlighted. */
 export function MessageText({ text }: { text: string }) {
-  const { s } = useStore();
+  const { s, act } = useStore();
   const names = s.members.map((m) => m.name).sort((a, b) => b.length - a.length);
   const parts: ReactNode[] = [];
   let rest = text, k = 0;
@@ -27,15 +27,15 @@ export function MessageText({ text }: { text: string }) {
  * notification and, if they have email on for mentions, an email.
  */
 export function ThreadView({ kind, refId, title, accountId, height = 360, compact }: { kind: Thread['kind']; refId: string; title: string; accountId?: string; height?: number; compact?: boolean }) {
-  const { s, set, me } = useStore();
+  const { s, set, me, act } = useStore();
   const thread = s.threads.find((t) => t.kind === kind && t.refId === refId);
   const msgs = useMemo(() => (thread ? s.messages.filter((m) => m.threadId === thread.id) : []), [s.messages, thread]);
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => { listRef.current?.scrollTo(0, 1e9); }, [msgs.length]);
-  useEffect(() => { if (thread) set((x) => ({ ...x, readThreads: { ...x.readThreads, [`${x.userId}:${thread.id}`]: Date.now() } })); }, [thread?.id, msgs.length, me.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (thread) act('readThread', { threadId: thread.id }); }, [thread?.id, msgs.length, me.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // People who can be mentioned: Kato.8 staff, plus contacts of this account.
   const people = s.members.filter((m) => m.id !== me.id && (!m.accountId || m.accountId === accountId));
-  const send = (text: string) => set((x) => { const [y, id] = ensureThread(x, kind, refId, title, accountId); return postMessage(y, id, text); });
+  const send = (text: string) => act('post', { kind, refId, title, accountId, text });
   return (
     <div className="stack" style={{ gap: 10 }}>
       <div ref={listRef} className="msgs" style={{ maxHeight: height }}>

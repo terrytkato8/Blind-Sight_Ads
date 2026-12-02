@@ -12,7 +12,7 @@ const STAGES: DealStage[] = ['RFP', 'Proposal', 'SOW review', 'Approved', 'Signe
 const PLACEMENTS = ['Lobby TVs (Motel, Diner)', 'In-game radio', 'Street billboard (Back alley)', 'Bar shelf product placement (21+)', 'Wall posters', 'Vending machines (Harbor Lights)', '3D prop placement'];
 
 export function DealsPage() {
-  const { s, me } = useStore();
+  const { s, me, act } = useStore();
   const [adding, setAdding] = useState(false);
   const accs = visibleAccounts(s, me).map((a) => a.id);
   const deals = s.deals.filter((d) => d.workspaceId === s.workspaceId && (accs.includes(d.accountId) || accs.includes(d.studioId)));
@@ -47,14 +47,14 @@ export function DealsPage() {
 }
 
 function NewRfp({ onClose }: { onClose: () => void }) {
-  const { s, set, me, toast } = useStore();
+  const { s, set, me, toast, act } = useStore();
   const advs = s.accounts.filter((a) => a.kind === 'advertiser' && a.workspaceId === s.workspaceId), studios = s.accounts.filter((a) => a.kind === 'studio');
   const [f, setF] = useState({ accountId: advs[0]?.id, studioId: studios[0]?.id, name: '', brief: '', budget: '20000', flightStart: '2027-02-01', flightEnd: '2027-03-31', due: '2026-12-10' });
   const up = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
   const save = () => {
     const d: Deal = { id: newId('deal'), workspaceId: s.workspaceId, accountId: f.accountId!, studioId: f.studioId!, name: f.name.trim(), stage: 'RFP', ownerId: me.id, createdAt: Date.now(),
       rfp: { received: '2026-12-01', due: f.due, brief: f.brief, budget: Number(f.budget) || 0, flightStart: f.flightStart, flightEnd: f.flightEnd, objectives: [] }, lines: [], terms: '', history: [{ at: Date.now(), byId: me.id, text: 'RFP logged' }] };
-    set((x) => audit({ ...x, deals: [...x.deals, d], events: [...x.events, { id: newId('ev'), workspaceId: x.workspaceId, title: `RFP response due · ${d.name}`, kind: 'deadline', start: f.due, accountId: d.accountId, byId: me.id, link: `/deals/${d.id}` }] }, 'Logged RFP', d.name, d.accountId));
+    act('createRfp', { id: d.id, accountId: f.accountId!, studioId: f.studioId!, name: d.name, brief: f.brief, budget: Number(f.budget) || 0, flightStart: f.flightStart, flightEnd: f.flightEnd, due: f.due });
     toast('RFP logged. Its response deadline is on the calendar.'); onClose(); navigate(`/deals/${d.id}`);
   };
   return (
@@ -76,7 +76,7 @@ function NewRfp({ onClose }: { onClose: () => void }) {
 }
 
 export function DealDetail({ id }: { id: string }) {
-  const { s, set, me, toast } = useStore();
+  const { s, set, me, toast, act, api } = useStore();
   const d = s.deals.find((x) => x.id === id);
   const [lines, setLines] = useState<DealLine[] | null>(null);
   const [terms, setTerms] = useState<string | null>(null);
@@ -90,10 +90,17 @@ export function DealDetail({ id }: { id: string }) {
   const total = dealTotal({ ...d, lines: L });
   const canApprove = can(s, me.id, 'approve', acc.id) && !!me.accountId;
   const g = d.generated;
-  const save = (patch: Partial<Deal>) => set((x) => ({ ...x, deals: x.deals.map((y) => (y.id === d.id ? { ...y, ...patch } : y)) }));
+  const save = (patch: Partial<Deal>) => act('updateDeal', { id: d.id, lines: patch.lines ?? d.lines, terms: patch.terms ?? d.terms });
   const commit = () => { if (lines || terms != null) { save({ lines: L, terms: T }); setLines(null); setTerms(null); } };
   const si = d.envelope?.signers.findIndex((x) => x.status === 'sent' || x.status === 'viewed') ?? -1;
   const mySign = si >= 0 && d.envelope!.signers[si].memberId === me.id;
+  // With DocuSign connected, signing happens in DocuSign's session; its webhook updates the deal.
+  const startSigning = async (i: number) => {
+    if (api?.cfg.esign === 'docusign') {
+      try { const r = await api.call<{ url?: string }>('POST', `/v1/console/deals/${d.id}/signing-url`, {}); if (r.url) { location.href = r.url; return; } } catch (e: any) { toast(e.message); return; }
+    }
+    setSigning(i);
+  };
 
   return (
     <div className="page">
@@ -139,8 +146,8 @@ export function DealDetail({ id }: { id: string }) {
             {staff && (
               <div className="row wrap" style={{ gap: 8 }}>
                 {(lines || terms != null) && <button className="btn" onClick={commit}>Save changes</button>}
-                {d.stage === 'RFP' && <button className="btn primary" disabled={!L.length} onClick={() => { commit(); set((x) => { let y = setStage(x, d.id, 'Proposal', `Proposal sent (${money(total)})`); y = sendEmail(y, [acc.billingEmail], `Proposal: ${d.name}`, `Proposal for ${money(total)} attached.`, 'deal'); return audit(y, 'Sent proposal', `${d.name} · ${money(total)}`, acc.id); }); toast('Proposal sent to the advertiser.'); }}>Send proposal</button>}
-                {d.stage === 'Proposal' && <button className="btn primary" disabled={!L.length} onClick={() => { commit(); set((x) => sendSow(x, d.id)); toast('SOW sent for approval.'); }}>Send SOW for approval</button>}
+                {d.stage === 'RFP' && <button className="btn primary" disabled={!L.length} onClick={() => { commit(); act('sendProposal', { id: d.id }); toast('Proposal sent to the advertiser.'); }}>Send proposal</button>}
+                {d.stage === 'Proposal' && <button className="btn primary" disabled={!L.length} onClick={() => { commit(); act('sendSow', { id: d.id }); toast('SOW sent for approval.'); }}>Send SOW for approval</button>}
               </div>
             )}
           </section>
@@ -151,7 +158,7 @@ export function DealDetail({ id }: { id: string }) {
               <SowDoc d={d} />
               {canApprove ? (
                 <div className="row wrap" style={{ gap: 8 }}>
-                  <button className="btn primary lg" onClick={() => { set((x) => approveSow(x, d.id)); toast('SOW approved. IO sent for signature; invoice, payouts and campaign created.'); }}>Approve SOW · {money(total)}</button>
+                  <button className="btn primary lg" onClick={() => { act('approveSow', { id: d.id }); toast('SOW approved. IO sent for signature; invoice, payouts and campaign created.'); }}>Approve SOW · {money(total)}</button>
                   <button className="btn lg" onClick={() => setChanges(true)}>Request changes</button>
                 </div>
               ) : <p className="small muted" style={{ margin: 0 }}>Only {acc.name}’s approvers can approve this.{staff ? ' Demo: switch to their contact in the account menu (top right) to approve as the client.' : ''}</p>}
@@ -183,12 +190,12 @@ export function DealDetail({ id }: { id: string }) {
                     <span className="grow"><b>{x.name}</b> · {x.role}<br /><span className="cell-sub">{x.email}</span></span>
                     {x.status === 'signed' ? <span className="small"><span className="sig" style={{ fontSize: 20 }}>{x.signature}</span><br /><span className="cell-sub">Signed {x.signedAt ? ago(x.signedAt) : ''}</span></span>
                       : <span className="tag" style={{ background: x.status === 'declined' ? '#FDEBE3' : x.status === 'waiting' ? 'var(--chip)' : 'var(--amber-bg)' }}>{x.status === 'waiting' ? 'Waiting for signer ' + i : x.status === 'sent' ? 'Sent · awaiting signature' : x.status}</span>}
-                    {i === si && x.memberId === me.id && <button className="btn primary" onClick={() => setSigning(i)}>Review and sign</button>}
+                    {i === si && x.memberId === me.id && <button className="btn primary" onClick={() => startSigning(i)}>Review and sign</button>}
                   </li>
                 ))}
               </ol>
-              {si >= 0 && !mySign && <p className="small muted" style={{ margin: 0 }}>Waiting for {d.envelope.signers[si].name}. {staff ? <><button className="btn sm" onClick={() => { set((x) => audit(sendEmail(x, [d.envelope!.signers[si].email], `Reminder: please DocuSign ${d.envelope!.subject}`, 'Your signature is still needed.', 'signature'), 'Sent signing reminder', d.envelope!.subject, acc.id)); toast(`Reminder emailed to ${d.envelope!.signers[si].email}.`); }}>Send reminder</button> Demo: switch to {d.envelope.signers[si].name} to sign.</> : ''}</p>}
-              {d.stage === 'Signed' && staff && <button className="btn primary" style={{ alignSelf: 'flex-start' }} onClick={() => { set((x) => { let y = setStage(x, d.id, 'Live', 'Campaign live'); y = { ...y, campaigns: y.campaigns.map((c) => (c.id === g?.campaignId ? { ...c, status: 'Active', on: true } : c)) }; y = notify(y, s.members.filter((m) => m.accountId === acc.id).map((m) => m.id), 'deal', `${d.name} is live in ${studio.games?.[0]}`, `/deals/${d.id}`); return audit(y, 'Set deal live', d.name, acc.id); }); toast('Deal is live.'); }}>Mark live</button>}
+              {si >= 0 && !mySign && <p className="small muted" style={{ margin: 0 }}>Waiting for {d.envelope.signers[si].name}. {staff ? <><button className="btn sm" onClick={() => { act('remindSigner', { id: d.id }); toast(`Reminder emailed to ${d.envelope!.signers[si].email}.`); }}>Send reminder</button> Demo: switch to {d.envelope.signers[si].name} to sign.</> : ''}</p>}
+              {d.stage === 'Signed' && staff && <button className="btn primary" style={{ alignSelf: 'flex-start' }} onClick={() => { act('markLive', { id: d.id }); toast('Deal is live.'); }}>Mark live</button>}
             </section>
           )}
         </div>
@@ -212,7 +219,7 @@ export function DealDetail({ id }: { id: string }) {
 
 /** The SOW / IO as the client sees it. */
 export function SowDoc({ d, io }: { d: Deal; io?: boolean }) {
-  const { s } = useStore();
+  const { s, act } = useStore();
   const acc = accountOf(s, d.accountId)!, studio = accountOf(s, d.studioId)!;
   return (
     <div className="doc">
@@ -228,7 +235,7 @@ export function SowDoc({ d, io }: { d: Deal; io?: boolean }) {
 }
 
 function SignDialog({ d, idx, onClose }: { d: Deal; idx: number; onClose: () => void }) {
-  const { set, toast } = useStore();
+  const { set, toast, act } = useStore();
   const signer = d.envelope!.signers[idx];
   const [name, setName] = useState(signer.name);
   const [agree, setAgree] = useState(false);
@@ -237,11 +244,11 @@ function SignDialog({ d, idx, onClose }: { d: Deal; idx: number; onClose: () => 
     <Dialog wide title={<span className="row"><span className="tag" style={{ background: '#FFE01B' }}>DocuSign</span>{d.envelope!.subject}</span>} onClose={onClose} footer={decline != null ? <>
       <input className="input grow" autoFocus placeholder="Reason for declining" value={decline} onChange={(e) => setDecline(e.target.value)} />
       <button className="btn" onClick={() => setDecline(null)}>Back</button>
-      <button className="btn danger" disabled={!decline.trim()} onClick={() => { set((x) => declineEnvelope(x, d.id, idx, decline.trim())); toast('Declined. The deal owner was notified.'); onClose(); }}>Decline to sign</button>
+      <button className="btn danger" disabled={!decline.trim()} onClick={() => { act('declineEnvelope', { id: d.id, idx, reason: decline.trim() }); toast('Declined. The deal owner was notified.'); onClose(); }}>Decline to sign</button>
     </> : <>
       <button className="btn ghost" onClick={() => setDecline('')}>Decline</button><span className="grow" />
       <button className="btn" onClick={onClose}>Finish later</button>
-      <button className="btn primary" disabled={!agree || !name.trim()} onClick={() => { set((x) => signEnvelope(x, d.id, idx, name.trim())); toast('Signed. A copy is in Contracts.'); onClose(); }}>Adopt and sign</button>
+      <button className="btn primary" disabled={!agree || !name.trim()} onClick={() => { act('signEnvelope', { id: d.id, idx, signature: name.trim() }); toast('Signed. A copy is in Contracts.'); onClose(); }}>Adopt and sign</button>
     </>}>
       <SowDoc d={d} io />
       <div className="row wrap" style={{ gap: 16, alignItems: 'flex-end' }}>
@@ -255,11 +262,11 @@ function SignDialog({ d, idx, onClose }: { d: Deal; idx: number; onClose: () => 
 }
 
 function ChangesDialog({ d, onClose }: { d: Deal; onClose: () => void }) {
-  const { set, toast } = useStore();
+  const { set, toast, act } = useStore();
   const [text, setText] = useState('');
   return (
     <Dialog title="Request changes to the SOW" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!text.trim()} onClick={() => {
-      set((x) => { let y = setStage(x, d.id, 'Proposal', `Changes requested: ${text.trim()}`); y = notify(y, [d.ownerId], 'deal', `Changes requested on the SOW for ${d.name}: “${text.trim()}”`, `/deals/${d.id}`, { subject: `Changes requested: ${d.name}`, body: text.trim() }); return audit(y, 'Requested SOW changes', `${d.name}: ${text.trim()}`, d.accountId); });
+      act('requestSowChanges', { id: d.id, text: text.trim() });
       toast('Sent back to the deal owner.'); onClose(); }}>Send</button></>}>
       <textarea className="input" rows={4} autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder="What should change?" />
     </Dialog>

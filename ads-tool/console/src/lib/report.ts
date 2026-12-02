@@ -1,7 +1,7 @@
-import { CHANNELS, METRICS, dayIso } from '../data/seed';
-import { adShare, cpa, ctr, daily, EMPTY, roas, totals, type Range, type Totals } from '../data/metrics';
-import type { ChannelId, SheetData } from '../data/types';
-import { campaignBudget, displayStatus, type State } from '../store';
+import { CHANNELS, METRICS, dayIso } from '../data/seed.js';
+import { adShare, cpa, ctr, daily, EMPTY, roas, totals, type Range, type Totals } from '../data/metrics.js';
+import type { ChannelId, SheetData } from '../data/types.js';
+import { campaignBudget, displayStatus, type State } from '../core/state.js';
 
 // One place that turns the data into rows, for the tables on screen and for the spreadsheet exports.
 

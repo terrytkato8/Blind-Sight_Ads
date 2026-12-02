@@ -18,6 +18,7 @@ import { journeyRoutes } from './routes/journeys.js';
 import { accountRoutes } from './routes/accounts.js';
 import { assetDir } from './lib/assets.js';
 import { uuidv7 } from './lib/ids.js';
+import { consoleRoutes, type ConsoleService } from './console/service.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -29,7 +30,7 @@ const DEMO_WRITES = new Set(['POST /v1/reports:query', 'POST /v1/reports:export'
  * opts.demoApp: requests signed with a demo_ session token, and POST /v1/auth/demo, are answered by that app instead,
  * so demo visitors never read or write the real database.
  */
-export async function buildApp(db: DB, opts: { logger?: boolean; demo?: boolean; demoApp?: FastifyInstance | null } = {}): Promise<FastifyInstance> {
+export async function buildApp(db: DB, opts: { logger?: boolean; demo?: boolean; demoApp?: FastifyInstance | null; consoleEnv?: Record<string, string | undefined>; consoleFetch?: typeof fetch } = {}): Promise<FastifyInstance & { consoleService?: ConsoleService }> {
   const app = Fastify({
     logger: opts.logger ? { level: process.env.LOG_LEVEL ?? 'info' } : false,
     bodyLimit: 2 * settings.maxBatchBytes,
@@ -91,6 +92,9 @@ export async function buildApp(db: DB, opts: { logger?: boolean; demo?: boolean;
   insightRoutes(app, db);
   playerRoutes(app, db);
   journeyRoutes(app, db);
+  // The Kato.8 Ads console (deals, billing, messaging, approvals...). Not part of the read-only demo app.
+  const consoleService = opts.demo ? undefined : await consoleRoutes(app, db, { env: opts.consoleEnv, fetch: opts.consoleFetch });
+  (app as any).consoleService = consoleService;
 
   // Creative files from the asset library, by content hash (production: object storage behind a CDN, same keys).
   // Range requests work, so the TV can seek in long videos.
@@ -109,11 +113,18 @@ export async function buildApp(db: DB, opts: { logger?: boolean; demo?: boolean;
     app.get('/playtest', async (_req, reply) => reply.redirect('/playtest/'));
   }
 
+  // The built console (npm run build in ../console), at /console/. It talks to this server's /v1/console API.
+  const consoleDist = join(here, '..', '..', 'console', 'dist');
+  if (existsSync(consoleDist) && !opts.demo) {
+    await app.register(fastifyStatic, { root: consoleDist, prefix: '/console/', decorateReply: false });
+    app.get('/console', async (_req, reply) => reply.redirect('/console/'));
+  }
+
   // Serve the built dashboard if present (npm run build in ../dashboard).
   const dist = join(here, '..', '..', 'dashboard', 'dist');
   if (existsSync(dist)) {
     await app.register(fastifyStatic, { root: dist, prefix: '/' });
-    app.setNotFoundHandler((req, reply) => (/^\/(v1|cdn|tv|playtest)\//.test(req.url) ? reply.status(404).send({ error: { code: 'not_found', message: 'no such route', request_id: req.id } }) : reply.sendFile('index.html')));
+    app.setNotFoundHandler((req, reply) => (/^\/(v1|cdn|tv|playtest|console)\//.test(req.url) ? reply.status(404).send({ error: { code: 'not_found', message: 'no such route', request_id: req.id } }) : reply.sendFile('index.html')));
   }
-  return app;
+  return app as FastifyInstance & { consoleService?: ConsoleService };
 }

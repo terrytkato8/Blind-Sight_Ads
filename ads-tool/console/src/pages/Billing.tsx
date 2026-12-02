@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { ApiError } from '../lib/api';
 import { newId } from '../data/seed';
 import type { Invoice, PaymentMethod, Prepaid } from '../data/types';
 import { ago, money } from '../lib/format';
@@ -13,7 +14,7 @@ const STATUS_BG: Record<string, string> = { Paid: '#E8F3EC', Succeeded: '#E8F3EC
 const Pill = ({ s }: { s: string }) => <span className="tag" style={{ background: STATUS_BG[s] ?? 'var(--chip)' }}>{s}</span>;
 
 export function BillingPage() {
-  const { s, set, me, toast } = useStore();
+  const { s, set, me, toast, act, api } = useStore();
   const { query } = useRoute();
   const tab = query.get('tab') ?? 'overview';
   const accs = visibleAccounts(s, me);
@@ -75,8 +76,8 @@ export function BillingPage() {
             <div key={m.id} className="row" style={{ gap: 12, padding: 12, border: '1px solid var(--line)', borderRadius: 4 }}>
               <span className="tag" style={{ background: m.kind === 'card' ? 'var(--blush)' : 'var(--teal-soft)' }}>{m.kind === 'card' ? 'Card' : 'ACH'}</span>
               <span className="grow"><b>{m.label}</b><br /><span className="cell-sub">{accountOf(s, m.accountId)?.name} · {m.detail}</span></span>
-              {m.isDefault ? <span className="small muted">Default</span> : <button className="btn sm" onClick={() => set((x) => audit({ ...x, methods: x.methods.map((y) => (y.accountId === m.accountId ? { ...y, isDefault: y.id === m.id } : y)) }, 'Changed default payment method', m.label, m.accountId))}>Make default</button>}
-              <button className="btn sm ghost" onClick={() => { set((x) => audit({ ...x, methods: x.methods.filter((y) => y.id !== m.id) }, 'Removed payment method', m.label, m.accountId)); toast('Removed.'); }}>Remove</button>
+              {m.isDefault ? <span className="small muted">Default</span> : <button className="btn sm" onClick={() => act('setDefaultMethod', { id: m.id })}>Make default</button>}
+              <button className="btn sm ghost" onClick={() => { act('removeMethod', { id: m.id }); toast('Removed.'); }}>Remove</button>
             </div>
           ))}
         </section>
@@ -87,7 +88,7 @@ export function BillingPage() {
           <thead><tr><th className="l">When</th><th className="l">Account</th><th className="l">For</th><th className="l">Method</th><th>Amount</th><th className="l">Status</th><th /></tr></thead>
           <tbody>{payments.map((p) => (
             <tr key={p.id}><td className="l">{ago(p.at)}</td><td className="l">{accountOf(s, p.accountId)?.name}</td><td className="l">{p.invoiceId ? s.invoices.find((i) => i.id === p.invoiceId)?.number : 'Prepaid top-up'}</td><td className="l">{p.method}</td><td className="num">{money(p.amount)}</td><td className="l"><Pill s={p.status} /></td>
-              <td>{p.status === 'Processing' && !me.accountId && <button className="btn sm" title="ACH debits settle in 3–5 business days; demo shortcut" onClick={() => { set((x) => settleAch(x, p.id)); toast('ACH settled.'); }}>Mark settled</button>}</td></tr>
+              <td>{p.status === 'Processing' && !me.accountId && (!api || api.cfg.payments === 'test') && <button className="btn sm" title="ACH debits settle in 3–5 business days; demo shortcut" onClick={() => { act('settleAch', { paymentId: p.id }); toast('ACH settled.'); }}>Mark settled</button>}</td></tr>
           ))}</tbody></table></div></section>
       )}
 
@@ -99,7 +100,7 @@ export function BillingPage() {
               <tr key={p.id}><td className="l"><span className="cell-main">{accountOf(s, p.studioId)?.name}</span><span className="cell-sub">{p.lines.map((l) => l.item).join(', ')}</span></td><td className="l">{p.period}</td>
                 <td className="num">{money(p.gross)}</td><td className="num">{Math.round(p.share * 100)}%</td><td className="num" style={{ fontWeight: 700 }}>{money(p.net)}</td><td className="l num">{p.payDate}</td><td className="l"><Pill s={p.status} /></td>
                 <td><button className="btn sm" onClick={() => downloadXlsx([statementSheet(p, accountOf(s, p.studioId)?.name ?? '')], `payout-${slug(accountOf(s, p.studioId)?.name ?? '')}-${slug(p.period)}`)}>Statement</button>
-                  {!me.accountId && p.status === 'Scheduled' && <button className="btn sm ghost" onClick={() => { set((x) => audit({ ...x, payouts: x.payouts.map((y) => (y.id === p.id ? { ...y, status: 'Paid' } : y)) }, 'Released payout', `${accountOf(s, p.studioId)?.name} · ${p.period} · ${money(p.net)}`, p.studioId)); toast('Payout released.'); }}>Release</button>}</td></tr>
+                  {!me.accountId && p.status === 'Scheduled' && <button className="btn sm ghost" onClick={() => { act('releasePayout', { id: p.id }); toast('Payout released.'); }}>Release</button>}</td></tr>
             ))}</tbody></table></div>
           <p className="small muted" style={{ margin: 0, padding: '12px 20px' }}>Statements are generated per month of each flight when an SOW is approved, at the studio’s revenue share, and paid 45 days after the month starts.</p></section>
       )}
@@ -110,7 +111,7 @@ export function BillingPage() {
 }
 
 function PrepaidCard({ p, onTopUp }: { p: Prepaid; onTopUp: () => void }) {
-  const { s, me } = useStore();
+  const { s, me, act } = useStore();
   const left = p.funded - p.spent, pct = p.committed ? Math.min(100, (p.spent / p.committed) * 100) : 0, fpct = p.committed ? Math.min(100, (p.funded / p.committed) * 100) : 100;
   return (
     <div className="card">
@@ -174,7 +175,9 @@ function AchFields({ a, amount, payee }: { a: ReturnType<typeof useAchForm>; amo
 }
 
 function PayDialog({ invoice, prepaid, onClose }: { invoice?: Invoice; prepaid?: Prepaid; onClose: () => void }) {
-  const { s, set, toast } = useStore();
+  const { s, set, toast, api, send } = useStore();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
   const accountId = invoice?.accountId ?? prepaid!.accountId;
   const acc = accountOf(s, accountId)!;
   const saved = s.methods.filter((m) => m.accountId === accountId);
@@ -186,8 +189,17 @@ function PayDialog({ invoice, prepaid, onClose }: { invoice?: Invoice; prepaid?:
   const kind: 'card' | 'ach' = m ? m.kind : (choice as 'card' | 'ach');
   const ok = m ? true : kind === 'card' ? card.ok : ach.ok;
   const amt = invoice ? invoice.amount : Number(amount) || 0;
-  const go = () => {
+  if (api?.cfg.payments === 'stripe') return <StripePay invoice={invoice} prepaid={prepaid} onClose={onClose} />;
+  const go = async () => {
     const label = m ? m.label : kind === 'card' ? card.label : ach.label;
+    if (send) {
+      setBusy(true); setError('');
+      try {
+        const r = await send('/v1/console/pay', { invoiceId: invoice?.id, prepaidId: prepaid?.id, amount: amt, save, savedMethodId: m?.id, card: !m && kind === 'card' ? card.f : undefined, ach: !m && kind === 'ach' ? ach.f : undefined });
+        toast(r.message ?? 'Paid.'); onClose();
+      } catch (e) { setError(e instanceof ApiError ? e.message : 'Could not reach the server.'); } finally { setBusy(false); }
+      return;
+    }
     set((x) => {
       let y = x;
       if (!m && save) y = { ...y, methods: [...y.methods, { id: newId('pm'), accountId, kind, label, detail: kind === 'card' ? card.detail : ach.detail, isDefault: !y.methods.some((z) => z.accountId === accountId) }] };
@@ -197,7 +209,7 @@ function PayDialog({ invoice, prepaid, onClose }: { invoice?: Invoice; prepaid?:
     onClose();
   };
   return (
-    <Dialog title={invoice ? `Pay ${invoice.number}` : `Add funds · ${acc.name}`} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!ok || amt <= 0} onClick={go}>{kind === 'card' ? `Pay ${money(amt)}` : `Debit ${money(amt)} by ACH`}</button></>}>
+    <Dialog title={invoice ? `Pay ${invoice.number}` : `Add funds · ${acc.name}`} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!ok || amt <= 0 || busy} onClick={go}>{kind === 'card' ? `Pay ${money(amt)}` : `Debit ${money(amt)} by ACH`}</button></>}>
       <div className="row" style={{ justifyContent: 'space-between' }}><span className="muted">{invoice ? invoice.lines[0]?.desc : 'Prepaid ad budget'}</span>
         {invoice ? <span className="num" style={{ fontSize: 24, fontWeight: 600 }}>{money(invoice.amount)}</span> : <label className="row small">Amount $<input className="input num" style={{ width: 120 }} value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9]/g, ''))} /></label>}</div>
       <div className="field"><span className="lbl">Pay with</span>
@@ -209,23 +221,72 @@ function PayDialog({ invoice, prepaid, onClose }: { invoice?: Invoice; prepaid?:
       {choice === 'card' && <CardFields c={card} />}
       {choice === 'ach' && <AchFields a={ach} amount={amt} payee={acc.name} />}
       {!m && <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} style={{ width: 18, height: 18, accentColor: '#E57890' }} />Save for future payments (only the last 4 digits are kept)</label>}
-      <p className="cell-sub" style={{ margin: 0 }}>Test mode: nothing is charged and card or bank numbers are never stored. In production this form is the payment processor’s hosted fields.</p>
+      {error && <p role="alert" className="small" style={{ margin: 0, color: 'var(--negative)' }}>{error}</p>}
+      <p className="cell-sub" style={{ margin: 0 }}>Test mode: nothing is charged and card or bank numbers are never stored{api ? ' (the server checks them and keeps only the last 4 digits)' : ''}. With Stripe connected, Stripe’s secure form replaces these fields.</p>
+    </Dialog>
+  );
+}
+
+// ── Stripe: the secure Payment Element; card and bank details go straight to Stripe, never to Kato.8 ──
+let stripeJs: Promise<void> | null = null;
+const loadStripe = () => (stripeJs ??= new Promise((res, rej) => { const el = document.createElement('script'); el.src = 'https://js.stripe.com/v3/'; el.onload = () => res(); el.onerror = () => rej(new Error('Could not load Stripe.')); document.head.appendChild(el); }));
+function StripePay({ invoice, prepaid, onClose }: { invoice?: Invoice; prepaid?: Prepaid; onClose: () => void }) {
+  const { s, api, toast } = useStore();
+  const acc = accountOf(s, invoice?.accountId ?? prepaid!.accountId)!;
+  const [kind, setKind] = useState<'card' | 'ach'>('card');
+  const [amount, setAmount] = useState(String(prepaid ? Math.max(1000, prepaid.committed - prepaid.funded) : invoice!.amount));
+  const [state, setState] = useState<'loading' | 'ready' | 'paying'>('loading');
+  const [error, setError] = useState('');
+  const mount = useRef<HTMLDivElement>(null), stripe = useRef<any>(null), elements = useRef<any>(null);
+  const amt = invoice ? invoice.amount : Number(amount) || 0;
+  useEffect(() => {
+    let live = true; setState('loading'); setError('');
+    (async () => {
+      await loadStripe();
+      const r = await api!.call<{ clientSecret: string; publishableKey: string }>('POST', '/v1/console/pay/intent', { invoiceId: invoice?.id, prepaidId: prepaid?.id, amount: amt, kind });
+      if (!live) return;
+      stripe.current = (window as any).Stripe(r.publishableKey);
+      elements.current = stripe.current.elements({ clientSecret: r.clientSecret, appearance: { theme: 'stripe', variables: { colorPrimary: '#A83A52', borderRadius: '4px', fontFamily: 'Inter, system-ui, sans-serif' } } });
+      if (mount.current) mount.current.innerHTML = '';
+      elements.current.create('payment').mount(mount.current);
+      setState('ready');
+    })().catch((e) => live && setError(e.message ?? 'Could not start the payment.'));
+    return () => { live = false; };
+  }, [kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pay = async () => {
+    setState('paying'); setError('');
+    const { error: e } = await stripe.current.confirmPayment({ elements: elements.current, redirect: 'if_required', confirmParams: { return_url: location.href } });
+    if (e) { setError(e.message); setState('ready'); return; }
+    toast(kind === 'card' ? 'Payment submitted. It shows as paid as soon as Stripe confirms it.' : 'Bank debit started. It settles in 3–5 business days.'); onClose();
+  };
+  return (
+    <Dialog title={invoice ? `Pay ${invoice.number}` : `Add funds · ${acc.name}`} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={state !== 'ready'} onClick={pay}>{state === 'paying' ? 'Paying…' : `Pay ${money(amt)}`}</button></>}>
+      <div className="row" style={{ justifyContent: 'space-between' }}><span className="muted">{invoice ? invoice.lines[0]?.desc : 'Prepaid ad budget'}</span>
+        {invoice ? <span className="num" style={{ fontSize: 24, fontWeight: 600 }}>{money(invoice.amount)}</span> : <label className="row small">Amount $<input className="input num" style={{ width: 120 }} value={amount} onBlur={() => setKind((k) => k)} onChange={(e) => setAmount(e.target.value.replace(/[^0-9]/g, ''))} /></label>}</div>
+      <div className="seg" role="group" aria-label="Pay by"><button aria-pressed={kind === 'card'} onClick={() => setKind('card')}>Card</button><button aria-pressed={kind === 'ach'} onClick={() => setKind('ach')}>Bank account (ACH)</button></div>
+      <div ref={mount} style={{ minHeight: 120 }}>{state === 'loading' && !error && <p className="small muted">Loading the secure payment form…</p>}</div>
+      {error && <p role="alert" className="small" style={{ margin: 0, color: 'var(--negative)' }}>{error}</p>}
+      <p className="cell-sub" style={{ margin: 0 }}>Payments are processed by Stripe. Card and bank details go straight to Stripe and never reach Kato.8’s servers.</p>
     </Dialog>
   );
 }
 
 function MethodDialog({ accountId, onClose }: { accountId: string; onClose: () => void }) {
-  const { s, set, toast } = useStore();
+  const { s, set, toast, api, send } = useStore();
+  const [error, setError] = useState('');
+  if (api?.cfg.payments === 'stripe') return <Dialog title="Payment methods" onClose={onClose}><p style={{ margin: 0 }}>With Stripe connected, you add a card or bank account when you pay, in Stripe’s secure form. It is remembered for next time.</p></Dialog>;
   const [kind, setKind] = useState<'card' | 'ach'>('card');
   const card = useCardForm(), ach = useAchForm();
   const ok = kind === 'card' ? card.ok : ach.ok;
   const acc = accountOf(s, accountId);
   return (
-    <Dialog title={`Add a payment method${acc ? ` · ${acc.name}` : ''}`} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!ok} onClick={() => {
+    <Dialog title={`Add a payment method${acc ? ` · ${acc.name}` : ''}`} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!ok} onClick={async () => {
+      if (send) { try { await send('/v1/console/pay/method', { accountId, card: kind === 'card' ? card.f : undefined, ach: kind === 'ach' ? ach.f : undefined }); toast('Saved.'); onClose(); } catch (e) { setError(e instanceof ApiError ? e.message : 'Could not reach the server.'); } return; }
       const m: PaymentMethod = { id: newId('pm'), accountId, kind, label: kind === 'card' ? card.label : ach.label, detail: kind === 'card' ? card.detail : ach.detail, isDefault: !s.methods.some((x) => x.accountId === accountId) };
       set((x) => audit({ ...x, methods: [...x.methods, m] }, 'Added payment method', m.label, accountId)); toast('Saved.'); onClose(); }}>Save</button></>}>
       <div className="seg" role="group" aria-label="Type"><button aria-pressed={kind === 'card'} onClick={() => setKind('card')}>Card</button><button aria-pressed={kind === 'ach'} onClick={() => setKind('ach')}>Bank account (ACH)</button></div>
       {kind === 'card' ? <CardFields c={card} /> : <AchFields a={ach} payee={acc?.name ?? 'your company'} />}
+      {error && <p role="alert" className="small" style={{ margin: 0, color: 'var(--negative)' }}>{error}</p>}
       <p className="cell-sub" style={{ margin: 0 }}>Test mode: use 4242 4242 4242 4242 or routing {TEST_ROUTING}.</p>
     </Dialog>
   );

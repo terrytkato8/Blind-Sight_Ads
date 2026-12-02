@@ -1,6 +1,6 @@
 import type {
   Activity, Ad, AdSet, Asset, Campaign, Channel, Comment, Creative, Goal, InkNote, Member, Metrics, Series, Share, Team, View, Widget, Workspace,
-} from './types';
+} from './types.js';
 
 // Sample data, shaped after the design canvas. Names, numbers and creatives are made up.
 
