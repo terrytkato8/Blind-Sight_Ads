@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, type SignIn as SignInResult } from '../api';
 import { AccountLogo } from '../components/AccountLogo';
+import { setCompanyTheme, type CompanyTheme } from '../companyTheme';
 
 const params = () => new URLSearchParams(location.search);
 
@@ -20,7 +21,9 @@ export function SignIn({ onSignedIn }: { onSignedIn: (r: SignInResult) => void }
 
   useEffect(() => {
     const slug = params().get('account');
-    if (slug) api<{ account: { name: string; logo_url: string | null } | null }>(`/v1/branding?account=${encodeURIComponent(slug)}`).then((r) => setBrand(r.account), () => {});
+    setCompanyTheme(null);
+    if (slug) api<{ account: { name: string; logo_url: string | null; theme: CompanyTheme | null } | null }>(`/v1/branding?account=${encodeURIComponent(slug)}`)
+      .then((r) => { setBrand(r.account); setCompanyTheme(r.account?.theme ?? null); }, () => {});
     if (invite) api<any>(`/v1/auth/invite?token=${encodeURIComponent(invite)}`).then((r) => { setInv(r); setName(r.name ?? ''); },
       () => setError('This invite link has expired or was already used. Ask your account admin for a new one.'));
   }, [invite]);

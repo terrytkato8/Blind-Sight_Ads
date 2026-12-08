@@ -187,6 +187,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   logo_mime       TEXT,
   logo_sha        TEXT,
   show_powered_by INTEGER NOT NULL DEFAULT 1,     -- "Powered by Kato.8" in the sidebar when a custom logo is set
+  theme           TEXT,                          -- company colours (JSON: name, base, light, dark tokens); NULL = Kato.8 colours
   is_demo         INTEGER NOT NULL DEFAULT 0,
   status          TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended')),
   created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))

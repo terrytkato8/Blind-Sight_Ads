@@ -218,9 +218,14 @@ export function accountView(a: Row) {
     account_id: a.account_id, slug: a.slug, name: a.name, kind: a.kind, advertiser_id: a.advertiser_id, is_demo: !!a.is_demo, status: a.status,
     logo_url: a.logo_sha ? `/v1/accounts/${a.account_id}/logo?v=${a.logo_sha}` : null,
     show_powered_by: !!a.show_powered_by, created_at: a.created_at,
+    theme: parseTheme(a.theme),
   };
 }
-export const ACCOUNT_COLS = 'account_id, slug, name, kind, advertiser_id, logo_sha, show_powered_by, is_demo, status, created_at';
+export const ACCOUNT_COLS = 'account_id, slug, name, kind, advertiser_id, logo_sha, show_powered_by, theme, is_demo, status, created_at';
+function parseTheme(t: unknown) {
+  if (typeof t !== 'string' || !t) return null;
+  try { return JSON.parse(t); } catch { return null; }
+}
 
 export function memberView(u: Row) {
   return { user_id: u.user_id, email: u.email, name: u.name, role: u.role, account_role: u.account_role, status: u.status, last_login_at: u.last_login_at, created_at: u.created_at };

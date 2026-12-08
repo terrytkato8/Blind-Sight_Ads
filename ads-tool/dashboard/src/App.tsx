@@ -21,6 +21,7 @@ import { SignIn } from './pages/SignIn';
 import { Settings } from './pages/Settings';
 import { AccountLogo, KATO8_LOGO, PoweredBy } from './components/AccountLogo';
 import { merge, usePrefs, type Slot } from './prefs';
+import { setCompanyTheme } from './companyTheme';
 
 export interface Catalog {
   levels: Row[]; placements: Row[]; advertisers: Row[]; campaigns: Row[]; line_items: Row[]; creatives: Row[];
@@ -69,6 +70,8 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useFavicon(me?.account ?? null);
+  // Company colours follow the signed-in account; signed out, the sign-in screen sets them from ?account=.
+  useEffect(() => { if (me) setCompanyTheme(me.account?.theme ?? null); }, [me, me?.account?.theme]);
 
   if (booting) return <div className="splash"><AccountLogo src={null} companyName="Kato.8" size={64} /></div>;
   if (!me || qp().get('invite')) {

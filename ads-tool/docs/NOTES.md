@@ -174,7 +174,7 @@ real sign-in plus a demo anyone can try.
   look without page edits. KPI values use the pixel `display` style; numbers in tables use the mono `figure` style; primary buttons
   are brand pink with ink text; the active nav item has the brand marker. Not in the design yet, so chosen here: two extra chart
   series colours (violet, amber) and a caution colour for "Ahead"/"Draft". No icon set is chosen in the design; the nav keeps its
-  text glyphs. The design's open question on a per-company brand colour is not built (logo only).
+  text glyphs. The design's open question on a per-company brand colour was built on 2026-12-08 (see "Company colours from the logo").
 - **Company accounts** (`accounts` table, `src/lib/accounts.ts`, `src/routes/accounts.ts`). One platform account, Kato.8, whose
   members are staff (role admin or ops), and one advertiser account per advertiser company, whose members see that advertiser
   only (role advertiser_viewer, the existing advertiser rules: final data, 50-player minimum). A person's `account_role` (admin or
@@ -213,3 +213,30 @@ Terry: "Amryn has nothing to do with Kato.8." The combined **Amryn and Kato.8** 
 (SLICE video and YouTube channel on the test TV) and **Amryn bottle** (the wine bottle placement), the same `AdTest.tsx` with a
 brand switch; neither shows the other's numbers, chart lines, map columns or live events. The Advertiser report no longer opens on
 Amryn by default. Amryn stays a separate advertiser with its own company account; nothing links it to the Kato.8 platform account.
+
+## Company colours from the logo (2026-12-08)
+
+Terry asked for a tone and theme tool: after a company uploads its logo, suggest colour tones for the whole company account.
+
+- **Reading the logo** (`src/lib/brandTheme.ts`). The dashboard draws the logo on a 64 px canvas (nearest pixel) and sends the RGBA
+  samples, so every format works (JPG, SVG gradients). Without samples the server reads the stored file itself: PNG is decoded with
+  node's zlib (8-bit, non-interlaced, palette at 1-8 bits), SVG colours are read from fill, stroke and stop-color. Transparent pixels
+  are skipped, colours are grouped, and small groups that are just blends of two bigger colours (anti-aliased edges) are dropped.
+- **Suggestions.** Up to four themes, each a full light and dark set of the tokens that carry the brand: surface, surface-raised,
+  line, ink, ink-muted, brand, on-brand, accent, accent-soft. Signature (main colour, light wash), Two-tone (second logo colour for
+  links, charts and highlights; only when the logo has one at least 30 degrees of hue away), Quiet (neutral grey pages), Bold
+  (stronger wash; not offered for black-and-white logos). Status colours (positive, negative, spend, caution) never change.
+- **Accessibility.** Every text pair is checked against WCAG 2.2 AA (4.5:1): text and secondary text on page and cards, links and
+  highlights on page, cards and their tint, button text on the brand fill. Colours that fail are moved lighter or darker (same hue)
+  until they pass, so every suggestion passes in light and dark (tested over random colours). Brand marks against the page (3:1)
+  is shown but advisory; the Kato.8 pink itself is under it. The server refuses to save a theme that fails a text check.
+- **API.** `POST /v1/accounts/:id/theme/suggestions` (anyone who can see the account, demo included; body `samples` base64 RGBA up to
+  128 x 128, optional `primary` hex to build on a picked colour), `PUT /v1/accounts/:id/theme` and `DELETE` (account admins and
+  Kato.8 admins; audit logged). Stored as JSON in `accounts.theme` (NULL = Kato.8 colours), returned on the account, on `/v1/me` and
+  on the public `/v1/branding`, so the sign-in screen at `/?account=<slug>` uses the company colours too.
+- **Dashboard.** Settings > Branding > Company colours: the logo's palette (click a colour to build on it), a card per theme with a
+  mini dashboard drawn in its tokens, a light/dark switch, the contrast result with details, "Try on dashboard" (this screen only)
+  and "Apply to <company>". A new logo shows the suggestions straight away but does not change the colours by itself.
+  `src/companyTheme.ts` writes the theme into a style tag with the same selectors as styles.css, so light, dark and system still work.
+- Tests: `test/theme.test.ts` (4 tests). 45 tests; the 3 schedule tests that check the seeded SLICE run fail on dates after its run
+  window ended (seed dates are fixed), unrelated to this change.

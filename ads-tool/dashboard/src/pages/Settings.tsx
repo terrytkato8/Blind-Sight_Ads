@@ -6,6 +6,7 @@ import { ReorderList } from '../components/ReorderList';
 import { DataTable, Loading, useAsync } from '../components/ui';
 import { DEFAULT_WIDGETS, WIDGETS } from './Overview';
 import { merge } from '../prefs';
+import { previewCompanyTheme, sampleLogo, scopedVars, type Check, type SuggestedTheme, type Suggestions } from '../companyTheme';
 
 type Tab = 'layout' | 'profile' | 'branding' | 'members' | 'accounts';
 
@@ -135,6 +136,7 @@ function Branding({ accountId }: { accountId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [fresh, setFresh] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   if (!data.data) return <Loading error={data.error} />;
   const { account: a, can_manage } = data.data;
@@ -160,7 +162,7 @@ function Branding({ accountId }: { accountId: string }) {
   const save = async () => {
     if (!pending) return;
     setBusy(true);
-    try { const r = await uploadFile<{ account: Account }>(`/v1/accounts/${a.account_id}/logo`, pending.file, {}, 'PUT'); setPending(null); applied(r.account); } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+    try { const r = await uploadFile<{ account: Account }>(`/v1/accounts/${a.account_id}/logo`, pending.file, {}, 'PUT'); setPending(null); setFresh(true); applied(r.account); } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   };
   const restore = async () => {
     setBusy(true);
@@ -215,6 +217,133 @@ function Branding({ accountId }: { accountId: string }) {
           {shown && a.show_powered_by && <div className="powered-by"><img src={KATO8_LOGO} alt="" className="px" />Powered by Kato.8</div>}
         </div>
       </section>
+      <CompanyColours account={a} canManage={can_manage} fresh={fresh} applied={applied} />
+    </div>
+  );
+}
+
+// ── Company colours: themes suggested from the logo ──
+
+const worst = (cs: Check[]) => cs.filter((c) => c.min >= 4.5).reduce((m, c) => Math.min(m, c.ratio), Infinity);
+
+function CompanyColours({ account: a, canManage, fresh, applied }: { account: Account; canManage: boolean; fresh: boolean; applied: (a: Account) => void }) {
+  const { isDemo } = useApp();
+  const [data, setData] = useState<Suggestions | null>(null);
+  const [primary, setPrimary] = useState<string | undefined>();
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [mode, setMode] = useState<'light' | 'dark'>(() => (document.documentElement.getAttribute('data-theme') === 'dark' || (!document.documentElement.getAttribute('data-theme') && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'));
+  const [trying, setTrying] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [details, setDetails] = useState<string | null>(null);
+
+  useEffect(() => () => previewCompanyTheme(null), []);
+  useEffect(() => {
+    if (!a.logo_url) { setData(null); return; }
+    let live = true;
+    setLoading(true); setError(null);
+    (async () => {
+      // The browser reads every format (JPG, SVG gradients); the server can read PNG and SVG itself if sampling fails.
+      let samples: string | undefined;
+      try { samples = await sampleLogo(a.logo_url!); } catch { samples = undefined; }
+      return api<Suggestions>(`/v1/accounts/${a.account_id}/theme/suggestions`, { body: { samples, primary } });
+    })().then((r) => { if (live) setData(r); }, (e) => { if (live) setError(e.message); }).finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, [a.account_id, a.logo_url, primary]);
+
+  const tryOn = (t: SuggestedTheme | null) => { setTrying(t?.id ?? null); previewCompanyTheme(t); };
+  const apply = async (t: SuggestedTheme) => {
+    setBusy(t.id); setError(null);
+    try {
+      const r = await api<{ account: Account }>(`/v1/accounts/${a.account_id}/theme`, { method: 'PUT', body: { theme: { name: t.name, base: t.base, second: t.second, light: t.light, dark: t.dark } } });
+      tryOn(null); applied(r.account);
+    } catch (e: any) { setError(e.message); } finally { setBusy(null); }
+  };
+  const restore = async () => {
+    setBusy('restore'); setError(null);
+    try { const r = await api<{ account: Account }>(`/v1/accounts/${a.account_id}/theme`, { method: 'DELETE' }); tryOn(null); applied(r.account); } catch (e: any) { setError(e.message); } finally { setBusy(null); }
+  };
+  const inUse = (t: SuggestedTheme) => !!a.theme && a.theme.base === t.base && a.theme.light.brand === t.light.brand && a.theme.light.accent === t.light.accent && a.theme.light.surface === t.light.surface;
+  const mayApply = canManage && !isDemo;
+
+  return (
+    <section className="card colours-card">
+      <div className="card-head">
+        <div>
+          <h2 className="card-title">Company colours {a.theme ? <span className="badge">In use: {a.theme.name}</span> : <span className="badge">Kato.8 colours</span>}</h2>
+          <p className="card-sub">Themes made from {a.name}'s logo for the whole dashboard: buttons, highlights, charts and page tones, in light and dark. Every theme is checked so text stays readable (WCAG AA). Status colours such as green for good and orange for problems do not change.</p>
+        </div>
+        {data && <div className="seg" role="group" aria-label="Preview mode"><button aria-pressed={mode === 'light'} onClick={() => setMode('light')}>Light</button><button aria-pressed={mode === 'dark'} onClick={() => setMode('dark')}>Dark</button></div>}
+      </div>
+      {fresh && data && <p className="notice">New logo saved. Here are colours that match it. Nothing changes until {mayApply ? 'you apply one' : 'an admin applies one'}.</p>}
+      {!a.logo_url && <p className="muted">Upload your company logo above and we will suggest colours that match it.</p>}
+      {loading && !data && <p className="muted">Reading your logo's colours…</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {data && (
+        <>
+          <div className="palette">
+            <span className="small muted">From your logo</span>
+            {data.palette.swatches.map((s) => (
+              <button key={s.hex} className="swatch-btn" aria-pressed={(primary ?? data.suggestions[0]?.base) === s.hex} onClick={() => setPrimary(s.hex)}
+                title={`Build themes on ${s.hex}${s.share ? ` (${Math.round(s.share * 100)}% of the logo)` : ''}`}>
+                <span className="swatch" style={{ background: s.hex }} /><span className="figure">{s.hex}</span>
+              </button>
+            ))}
+            {primary && <button className="btn btn-sm" onClick={() => setPrimary(undefined)}>Automatic</button>}
+            <span className="help">Pick a colour to build the themes on it.</span>
+          </div>
+          <div className="theme-cards">
+            {data.suggestions.map((t) => {
+              const tokens = t[mode];
+              const checks = t.checks[mode];
+              const ok = checks.filter((c) => c.min >= 4.5).every((c) => c.pass);
+              return (
+                <article key={t.id} className="theme-card" data-active={inUse(t) || undefined}>
+                  <ThemeSample tokens={tokens} name={a.name} />
+                  <div className="theme-body">
+                    <h3 className="heading">{t.name} {inUse(t) && <span className="badge">In use</span>}</h3>
+                    <p className="small muted">{t.description}</p>
+                    <div className="token-row">{(['brand', 'accent', 'accent-soft', 'surface', 'ink'] as const).map((k) => <span key={k} className="swatch" style={{ background: tokens[k] }} title={`${k} ${tokens[k]}`} />)}</div>
+                    <button className={`a11y ${ok ? 'ok' : 'bad'}`} onClick={() => setDetails(details === t.id ? null : t.id)} aria-expanded={details === t.id}>
+                      {ok ? '✓' : '!'} Text contrast {ok ? 'passes' : 'fails'} AA · lowest {worst(checks).toFixed(1)}:1
+                    </button>
+                    {details === t.id && (
+                      <table className="checks"><tbody>{checks.map((c) => (
+                        <tr key={c.pair}><td>{c.pair}</td><td className="figure">{c.ratio.toFixed(2)}:1</td><td>{c.pass ? '✓' : c.min < 4.5 ? 'Low (advisory)' : '✗'}</td></tr>
+                      ))}</tbody></table>
+                    )}
+                    <div className="form-row">
+                      {trying === t.id ? <button className="btn" onClick={() => tryOn(null)}>Stop preview</button> : <button className="btn" onClick={() => tryOn(t)}>Try on dashboard</button>}
+                      {mayApply && !inUse(t) && <button className="btn btn-primary" disabled={!!busy} onClick={() => apply(t)}>{busy === t.id ? 'Applying…' : `Apply to ${a.name}`}</button>}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+          {trying && <p className="notice">Previewing on your screen only. {mayApply ? 'Apply it to change the colours for everyone in ' + a.name + '.' : ''}</p>}
+          {!canManage && <p className="small muted">Only {a.name}'s account admins can change the company colours.</p>}
+          {isDemo && <p className="small muted">The demo is read-only: you can preview themes but not apply them.</p>}
+        </>
+      )}
+      {mayApply && a.theme && <div className="form-row"><button className="btn" disabled={!!busy} onClick={restore}>Restore Kato.8 colours</button></div>}
+    </section>
+  );
+}
+
+/** A small dashboard drawn with one theme's tokens: sidebar, KPI, bars, a button and a link. */
+function ThemeSample({ tokens, name }: { tokens: SuggestedTheme['light']; name: string }) {
+  return (
+    <div className="theme-sample" style={scopedVars(tokens)} aria-hidden="true">
+      <div className="ts-side">
+        <b>{name}</b>
+        <span className="ts-nav" data-on>Overview</span><span className="ts-nav">Campaigns</span><span className="ts-nav">Audience</span>
+      </div>
+      <div className="ts-main">
+        <div className="ts-kpi"><span className="ts-label">Viewable impressions</span><span className="ts-value">48.2K</span><span className="ts-delta">+12%</span></div>
+        <div className="ts-bars">{[40, 65, 52, 80, 71, 92].map((h, i) => <span key={i} style={{ height: `${h}%` }} />)}</div>
+        <div className="ts-actions"><span className="ts-btn">New campaign</span><span className="ts-link">View report</span></div>
+      </div>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import type { CompanyTheme } from './companyTheme';
 export type Row = Record<string, any>;
 
 /** The signed-in person, as the pages need it. key changes when the person changes, so pages reload their data. */
@@ -5,7 +6,7 @@ export interface Viewer { key: string; label: string; role: 'admin' | 'ops' | 'a
 
 export interface Account {
   account_id: string; slug: string; name: string; kind: 'platform' | 'advertiser'; advertiser_id: string | null; is_demo: boolean;
-  status: string; logo_url: string | null; show_powered_by: boolean;
+  status: string; logo_url: string | null; show_powered_by: boolean; theme: CompanyTheme | null;
 }
 export interface Member { user_id: string; email: string; name: string | null; role: Viewer['role']; account_role: 'admin' | 'member'; status: string; last_login_at: string | null; advertiser_id?: string | null }
 export interface Prefs {

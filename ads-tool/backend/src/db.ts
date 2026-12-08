@@ -36,6 +36,7 @@ export const run = (db: DB, sql: string, ...p: any[]) => db.prepare(sql).run(...
 
 /** Columns added after a table first shipped. CREATE TABLE IF NOT EXISTS skips existing tables, so add them here. */
 const ADDED_COLUMNS: Record<string, [string, string][]> = {
+  accounts: [['theme', 'TEXT']],
   users: [
     ['account_id', 'TEXT REFERENCES accounts(account_id)'],
     ['name', 'TEXT'],

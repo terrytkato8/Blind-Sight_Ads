@@ -82,6 +82,6 @@ Game builds: `bk_dev_bs121` / `dev-secret-bs121-do-not-ship` (1.2.1, prod), `bk_
 
 Game-facing (HMAC-signed per build): `GET /v1/config`, `POST /v1/ad-requests`, `POST /v1/events`, `POST /v1/consent`.
 Sign-in and accounts: `POST /v1/auth/login`, `/v1/auth/logout`, `/v1/auth/demo`, `GET|POST /v1/auth/invite`, `GET /v1/me`,
-`GET|PUT /v1/me/preferences`, `/v1/accounts` (company accounts, members, logo). See `docs/NOTES.md`.
+`GET|PUT /v1/me/preferences`, `/v1/accounts` (company accounts, members, logo, company colours). See `docs/NOTES.md`.
 Console (bearer token): games, builds, placements (`POST /v1/placements:import`), advertisers, campaigns, line items, creatives, users, audit log,
 `POST /v1/reports:query`, `POST /v1/reports:export`, `GET /v1/delivery`, `GET /v1/reports/health`. Event schema: `backend/schemas/events.v1.json`.

@@ -8,6 +8,7 @@ import {
   sniffImage, throttled, verifyPassword, type DemoPersona,
 } from '../lib/accounts.js';
 import { uuidv7 } from '../lib/ids.js';
+import { HEX, cleanTheme, paletteFromLogo, paletteFromPixels, suggestThemes, type Palette } from '../lib/brandTheme.js';
 
 const bad = (message: string, code = 'bad_request') => Object.assign(new Error(message), { statusCode: 400, code });
 const notFound = (what: string) => Object.assign(new Error(`${what} not found`), { statusCode: 404, code: 'not_found' });
@@ -35,6 +36,8 @@ function audit(db: DB, userId: string | null, entity: string, id: string, action
  *   POST /v1/accounts              Kato.8 admins: new company account (+ first admin invite)
  *   GET|PATCH /v1/accounts/:id     account and members; name, show_powered_by
  *   PUT|DELETE /v1/accounts/:id/logo, GET /v1/accounts/:id/logo (public image)
+ *   POST /v1/accounts/:id/theme/suggestions   logo colours and suggested company themes (anyone who can see the account)
+ *   PUT|DELETE /v1/accounts/:id/theme         apply a theme for the whole company, or go back to the Kato.8 colours
  *   POST /v1/accounts/:id/members, PATCH|DELETE /v1/accounts/:id/members/:uid, POST .../:uid/invite
  */
 export function accountRoutes(app: FastifyInstance, db: DB, opts: { demo?: boolean } = {}) {
@@ -120,7 +123,7 @@ export function accountRoutes(app: FastifyInstance, db: DB, opts: { demo?: boole
     const a = get(db, `SELECT ${ACCOUNT_COLS} FROM accounts WHERE slug = ? AND is_demo = 0 AND status = 'active'`, slug);
     if (!a) return { account: null };
     const v = accountView(a);
-    return { account: { name: v.name, slug: v.slug, logo_url: v.logo_url } };
+    return { account: { name: v.name, slug: v.slug, logo_url: v.logo_url, theme: v.theme } };
   });
 
   // ── the signed-in person ──
@@ -261,6 +264,47 @@ export function accountRoutes(app: FastifyInstance, db: DB, opts: { demo?: boole
     const { u, a } = manageable(req);
     run(db, 'UPDATE accounts SET logo = NULL, logo_mime = NULL, logo_sha = NULL WHERE account_id = ?', a.account_id);
     audit(db, u.user_id, 'accounts', a.account_id, 'restore_default_logo', {});
+    return { account: accountView(account(a.account_id)!) };
+  });
+
+  // ── branding: company colours from the logo ──
+  const MAX_SAMPLE_BYTES = 128 * 128 * 4;
+  app.post('/v1/accounts/:id/theme/suggestions', async (req) => {
+    const u = user(req);
+    const a = get(db, `SELECT ${ACCOUNT_COLS}, logo, logo_mime FROM accounts WHERE account_id = ?`, (req.params as Row).id);
+    if (!a || !canView(u, a)) throw notFound('account');
+    const b = (req.body ?? {}) as Row;
+    const primary = b.primary == null ? undefined : String(b.primary).toLowerCase();
+    if (primary !== undefined && !HEX.test(primary)) throw bad('primary must be a colour like #1a2b3c');
+    let palette: Palette | null = null;
+    if (b.samples != null) {
+      // RGBA pixels the dashboard drew from the logo on a small canvas: every format, including JPEG and SVG gradients.
+      const px = Buffer.from(String(b.samples), 'base64');
+      if (!px.length || px.length % 4 || px.length > MAX_SAMPLE_BYTES) throw bad(`samples must be base64 RGBA, at most ${MAX_SAMPLE_BYTES} bytes`);
+      palette = { ...paletteFromPixels(px), source: 'samples' };
+    } else if (a.logo) {
+      palette = paletteFromLogo(Buffer.from(a.logo), a.logo_mime);
+      if (!palette) throw bad('The server cannot read this logo\'s colours. Send samples from the browser.', 'samples_needed');
+    } else throw bad('Upload a logo first: themes are made from its colours.', 'no_logo');
+    if (!palette.pixels) throw bad('The logo looks fully transparent: no colours to work with.', 'no_colours');
+    if (primary && !palette.swatches.some((s) => s.hex === primary)) palette.swatches.push({ hex: primary, share: 0, role: 'colour' });
+    return { palette, suggestions: suggestThemes(palette, primary), current: accountView(a).theme };
+  });
+
+  app.put('/v1/accounts/:id/theme', async (req) => {
+    const { u, a } = manageable(req);
+    const t = cleanTheme((req.body as Row | undefined)?.theme);
+    if (typeof t === 'string') throw bad(t, 'bad_theme');
+    const stored = { ...t, applied_at: new Date().toISOString(), applied_by: u.user_id };
+    run(db, 'UPDATE accounts SET theme = ? WHERE account_id = ?', JSON.stringify(stored), a.account_id);
+    audit(db, u.user_id, 'accounts', a.account_id, 'set_theme', { name: t.name, base: t.base });
+    return { account: accountView(account(a.account_id)!) };
+  });
+
+  app.delete('/v1/accounts/:id/theme', async (req) => {
+    const { u, a } = manageable(req);
+    run(db, 'UPDATE accounts SET theme = NULL WHERE account_id = ?', a.account_id);
+    audit(db, u.user_id, 'accounts', a.account_id, 'restore_default_theme', {});
     return { account: accountView(account(a.account_id)!) };
   });
 
