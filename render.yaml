@@ -1,0 +1,48 @@
+# Render blueprint for the Kato.8 Ads server (API + console + dashboard). New → Blueprint, pick this repo.
+# Fill in the secret values in the Render dashboard; leave the provider keys empty to start in test mode.
+services:
+  - type: web
+    name: kato8-ads
+    runtime: docker
+    rootDir: ads-tool
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: starter
+    healthCheckPath: /healthz
+    disk:
+      name: data
+      mountPath: /data
+      sizeGB: 10
+    envVars:
+      - key: PUBLIC_URL              # e.g. https://kato8-ads.onrender.com (or your own domain)
+        sync: false
+      - key: CONSOLE_ADMIN_EMAIL     # the first admin; they invite everyone else
+        sync: false
+      - key: CONSOLE_ADMIN_NAME
+        sync: false
+      - key: CONSOLE_SEED_PASSWORD   # the first admin's first password (14+ characters)
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_PUBLISHABLE_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: DOCUSIGN_INTEGRATION_KEY
+        sync: false
+      - key: DOCUSIGN_USER_ID
+        sync: false
+      - key: DOCUSIGN_ACCOUNT_ID
+        sync: false
+      - key: DOCUSIGN_PRIVATE_KEY
+        sync: false
+      - key: DOCUSIGN_BASE_URI       # https://demo.docusign.net (sandbox) or your production base URI
+        sync: false
+      - key: DOCUSIGN_OAUTH_HOST     # account-d.docusign.com (sandbox) or account.docusign.com
+        sync: false
+      - key: DOCUSIGN_HMAC_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM              # e.g. Kato.8 Ads <ads@yourdomain.com> (a domain verified in Resend)
+        sync: false
