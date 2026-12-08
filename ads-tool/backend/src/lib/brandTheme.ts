@@ -348,11 +348,11 @@ export function suggestThemes(p: Pick<Palette, 'swatches'>, primary?: string): T
   const second = cands.find((c) => c !== base && rgbToHsl(fromHex(c))[1] >= 0.2 && hueGap(rgbToHsl(fromHex(c))[0], bh) >= 30);
   const mono = rgbToHsl(fromHex(base))[1] < 0.12;
   const out: Theme[] = [
-    theme('signature', 'Signature', 'Your main logo colour on buttons and highlights, with a light wash of it on the page.', base, MOODS.tinted),
+    theme('signature', 'Signature', 'Your main logo colour, front and centre, with a soft wash across the page.', base, MOODS.tinted),
   ];
-  if (second) out.push(theme('two-tone', 'Two-tone', 'Your main colour on buttons and your second logo colour for links, charts and highlights.', base, MOODS.tinted, second));
-  out.push(theme('quiet', 'Quiet', 'Neutral pages for long reporting sessions. Your colour shows only on buttons and highlights.', base, MOODS.quiet));
-  if (!mono) out.push(theme('bold', 'Bold', 'A stronger wash of your colour across the page and cards. Best for screens you show off.', base, MOODS.bold));
+  if (second) out.push(theme('two-tone', 'Two-tone', 'Both logo colours: one on buttons, the other on links, charts and highlights.', base, MOODS.tinted, second));
+  out.push(theme('quiet', 'Quiet', 'Calm grey pages for long sessions, with your colour saved for the moments that matter.', base, MOODS.quiet));
+  if (!mono) out.push(theme('bold', 'Bold', 'Turned all the way up. Made for big screens and showing off.', base, MOODS.bold));
   return out;
 }
 

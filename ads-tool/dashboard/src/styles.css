@@ -542,3 +542,16 @@ table.checks td:nth-child(2) { text-align: right; padding-right: var(--space-2);
 .ts-actions { display: flex; align-items: center; gap: 8px; }
 .ts-btn { background: var(--brand); color: var(--on-brand); padding: 2px 8px; border-radius: 4px; font-weight: 600; }
 .ts-link { color: var(--accent); text-decoration: underline; }
+/* A splash of game feel on the colour picker: pixel titles, chunky swatches, cards that pop up like a character select. */
+.colours-title { font: 600 22px/28px var(--font-pixel); }
+.palette .swatch-btn { border-radius: 0; border-width: 2px; box-shadow: 2px 2px 0 var(--line); transition: transform 120ms ease; }
+.palette .swatch-btn:hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--line); }
+.palette .swatch-btn[aria-pressed="true"] { border-color: var(--ink); box-shadow: 3px 3px 0 var(--brand); }
+.palette .swatch-btn .swatch, .token-row .swatch { border-radius: 0; }
+.theme-card { border-width: 2px; border-radius: 4px; transition: transform 140ms ease, box-shadow 140ms ease; }
+.theme-card:hover { transform: translate(-2px, -2px); box-shadow: 4px 4px 0 var(--line); }
+.theme-card[data-active] { border-color: var(--brand); box-shadow: 4px 4px 0 var(--brand); }
+.theme-name { font: 600 18px/22px var(--font-pixel); margin: 0; display: flex; align-items: center; gap: var(--space-2); }
+.equipped { font: 600 10px/14px var(--font-sans); letter-spacing: 0.08em; text-transform: uppercase; background: var(--brand); color: var(--on-brand); padding: 2px 6px; }
+.a11y { background: var(--surface); border: 1px solid var(--line); padding: 2px 6px; align-self: flex-start; }
+@media (prefers-reduced-motion: reduce) { .theme-card, .palette .swatch-btn { transition: none; } .theme-card:hover, .palette .swatch-btn:hover { transform: none; } }
