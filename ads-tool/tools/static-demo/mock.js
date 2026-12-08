@@ -13,6 +13,13 @@
   function find(token, method, path, body) {
     var exact = token + ' ' + method + ' ' + path + ' ' + (body || '');
     if (REC[exact]) return REC[exact];
+    // Theme suggestions: the logo pixels a browser samples can differ a little, so match on the picked colour only.
+    if (/\/theme\/suggestions$/.test(path)) {
+      var pick = function (b) { try { return JSON.parse(b || '{}').primary || ''; } catch (e) { return ''; } }, want0 = pick(body), any = null;
+      for (var k0 in REC) { var q = k0.split(' '); if (q[1] !== method || q[2] !== path || (token && q[0] !== token)) continue;
+        if (pick(q.slice(3).join(' ')) === want0) return REC[k0]; if (!any && !pick(q.slice(3).join(' '))) any = REC[k0]; }
+      return any;
+    }
     var bare = path.split('?')[0], want = strip(body || ''), best = null;
     for (var k in REC) {
       var parts = k.split(' '), kt = parts[0], km = parts[1], kp = parts[2], kb = parts.slice(3).join(' ');
@@ -41,7 +48,7 @@
       if (path.indexOf('/v1/auth/logout') === 0) return json(200, {});
       if (token && TOKENS && token !== TOKENS.studio && token !== TOKENS.advertiser) return json(401, { error: { message: 'Signed out' } });
       if (path.indexOf('/v1/me/preferences') === 0 && method === 'PUT') return json(200, init.body || '{}');
-      var write = method !== 'GET' && path.indexOf('/v1/reports') !== 0;
+      var write = method !== 'GET' && path.indexOf('/v1/reports') !== 0 && !/\/theme\/suggestions$/.test(path);
       if (write) { toast('Demo with sample data: changes are not saved.'); return json(method === 'DELETE' ? 204 : 200, method === 'DELETE' ? null : '{}'); }
       var r = find(token, method, path, init.body);
       if (!r) return json(404, { error: { message: 'Not in the demo sample' } });

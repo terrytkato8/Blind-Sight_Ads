@@ -43,6 +43,7 @@ html = f'''<!doctype html>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Kato.8 Ads demo</title>
+<meta name="claude:search" content="A clickable demo of the Kato.8 in-game ads dashboard with simulated Blind Sight sample data. Explore as the studio or as an advertiser to browse overview metrics, audience, player journeys, spend, schedules and assets, and try on colour themes built from a company logo in Settings, Branding. An ad analytics console, like a campaign reporting dashboard." />
 <link rel="icon" type="image/png" href="{png}" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&family=Pixelify+Sans:wght@600&display=swap" rel="stylesheet" />

@@ -24,6 +24,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 
 /** Writes the demo accepts: reading reports (POST queries), the visitor's own dashboard layout, and signing in and out. */
 const DEMO_WRITES = new Set(['POST /v1/reports:query', 'POST /v1/reports:export', 'PUT /v1/me/preferences', 'POST /v1/auth/logout', 'POST /v1/auth/demo']);
+// POSTs that only compute and change nothing, so the read-only demo answers them too.
+const DEMO_READ_POSTS = /^POST \/v1\/accounts\/[^/]+\/theme\/suggestions$/;
 
 /**
  * opts.demo: this app is the demo (its db is data/demo.db, sample data only) and is read-only.
@@ -62,7 +64,7 @@ export async function buildApp(db: DB, opts: { logger?: boolean; demo?: boolean;
   if (opts.demo) {
     app.addHook('preHandler', async (req, reply) => {
       const path = req.url.split('?')[0];
-      if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS' && !DEMO_WRITES.has(`${req.method} ${path}`)) {
+      if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS' && !DEMO_WRITES.has(`${req.method} ${path}`) && !DEMO_READ_POSTS.test(`${req.method} ${path}`)) {
         return reply.status(403).send({ error: { code: 'demo_read_only', message: 'The demo is read-only. Sign in to make changes.', request_id: req.id } });
       }
     });

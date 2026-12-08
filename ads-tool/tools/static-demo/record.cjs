@@ -12,7 +12,7 @@ const BASE = 'http://127.0.0.1:8799';
       const u = new URL(r.url());
       if (!u.pathname.startsWith('/v1/')) return;
       const m = r.request().method();
-      if (m !== 'GET' && !u.pathname.startsWith('/v1/reports') && u.pathname !== '/v1/auth/demo') return;
+      if (m !== 'GET' && !u.pathname.startsWith('/v1/reports') && u.pathname !== '/v1/auth/demo' && !u.pathname.endsWith('/theme/suggestions')) return;
       try {
         const key = (r.request().headers()['authorization'] ?? '').replace('Bearer ', '') + ' ' + m + ' ' + u.pathname + u.search + ' ' + (r.request().postData() ?? '');
         rec[key] = { status: r.status(), body: await r.text() };
@@ -37,6 +37,14 @@ const BASE = 'http://127.0.0.1:8799';
       }
       if (pg === 'advertiser') for (const btn of await p.locator('.adv-picker button').all()) { await btn.click(); await p.waitForTimeout(900); for (const r of ['7 days', '30 days', '14 days']) { await p.getByRole('button', { name: r, exact: true }).first().click(); await p.waitForTimeout(700); } }
       if (pg === 'audience') { const chk = p.getByLabel('Streamers only'); if (await chk.count()) { await chk.check(); await p.waitForTimeout(1200); await chk.uncheck(); await p.waitForTimeout(800); } }
+      if (pg === 'settings') {
+        // Branding > Pick your look: the logo colour themes, and the themes built on each logo colour.
+        const tab = p.getByText('Branding', { exact: true });
+        if (await tab.count()) {
+          await tab.first().click(); await p.waitForTimeout(3000);
+          for (const sw of await p.locator('[title^="Build themes on"]').all()) { await sw.click().catch(() => {}); await p.waitForTimeout(1500); }
+        }
+      }
       if (pg === 'assets') {
         const cards = p.locator('.asset-card'); const n = await cards.count();
         for (let i = 0; i < n; i++) { await cards.nth(i).click().catch(() => {}); await p.waitForTimeout(600); }
